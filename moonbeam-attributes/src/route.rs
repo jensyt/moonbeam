@@ -206,6 +206,10 @@ pub(super) fn route_impl(
 							::from_request(req, state).await
 					{
 						Ok(v) => v,
+						// NOTE: Extractors with an uninhabited error type (e.g. `Infallible`) make
+						// the generated `Into::into(e)` call statically unreachable, which newer
+						// compilers report as an `unreachable_code` warning.
+						#[allow(unreachable_code)]
 						Err(e) => return ::core::convert::Into::into(e),
 					};
 				});
