@@ -63,3 +63,7 @@ required-features = ["router"]
 [[test]]
 name = "async_stream"
 required-features = ["router"]
+
+[[test]]
+name = "name_shadowing"
+required-features = ["router"]
