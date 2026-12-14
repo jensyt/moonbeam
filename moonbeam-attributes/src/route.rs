@@ -206,6 +206,10 @@ pub(super) fn route_impl(
 							::from_request(req, state).await
 					{
 						Ok(v) => v,
+						// NOTE: Extractors with an uninhabited error type (e.g. `Infallible`) make
+						// the generated `Into::into(e)` call statically unreachable, which newer
+						// compilers report as an `unreachable_code` warning.
+						#[allow(unreachable_code)]
 						Err(e) => return ::core::convert::Into::into(e),
 					};
 				});
@@ -225,9 +229,13 @@ pub(super) fn route_impl(
 		quote! { Self::#fn_name(#(#call_args),*) }
 	};
 
+	// NOTE: The marker type is deliberately an *empty braced* struct (`struct foo {}`) and not a
+	// unit struct (`struct foo;`). Unit structs also inhabit the *value* namespace, so a handler
+	// named `accounts` would make `let accounts = ...;` inside that very function resolve to a
+	// unit-struct pattern instead of a new binding.
 	let output = quote! {
 		#[allow(non_camel_case_types)]
-		#vis struct #fn_name;
+		#vis struct #fn_name {}
 
 		impl #fn_name {
 			#input_fn

@@ -75,9 +75,9 @@ fn test_spawn_closure() {
 		},
 		|tick| {
 			assert_eq!(router.0.value.get(), 42);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(router.0.value.get(), 43);
-			assert_eq!(tick.try_tick(), false);
+			assert!(!tick.try_tick());
 		},
 	);
 }
@@ -98,9 +98,9 @@ fn test_spawn_free() {
 		},
 		|tick| {
 			assert_eq!(router.0.value.get(), 42);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(router.0.value.get(), 43);
-			assert_eq!(tick.try_tick(), false);
+			assert!(!tick.try_tick());
 		},
 	);
 }
@@ -121,11 +121,11 @@ fn test_spawn_closure2() {
 		},
 		|tick| {
 			assert_eq!(router.0.value.get(), 42);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(router.0.value.get(), 43);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(router.0.value.get(), 44);
-			assert_eq!(tick.try_tick(), false);
+			assert!(!tick.try_tick());
 		},
 	);
 }
@@ -146,11 +146,11 @@ fn test_spawn_free2() {
 		},
 		|tick| {
 			assert_eq!(router.0.value.get(), 42);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(router.0.value.get(), 43);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(router.0.value.get(), 44);
-			assert_eq!(tick.try_tick(), false);
+			assert!(!tick.try_tick());
 		},
 	);
 }

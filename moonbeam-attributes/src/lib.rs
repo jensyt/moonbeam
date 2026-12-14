@@ -450,6 +450,18 @@ fn is_impl_future(ty: &Type) -> bool {
 /// - `Body` (returns `200 OK` with the body)
 /// - `(Body, &'static str)` (returns `200 OK` with a custom Content-Type)
 ///
+/// # Generated Items
+///
+/// The function is moved into an inherent `impl` block of a generated zero-sized marker type that
+/// shares the function's name. That marker is what you reference in `router!`:
+///
+/// ```rust,ignore
+/// #[route]
+/// async fn accounts() -> Body { /* ... */ }
+///
+/// router!(MyRouter { get("/accounts") => accounts });
+/// ```
+///
 /// # Example
 /// ```rust,ignore
 /// use moonbeam::{Request, Response, route};

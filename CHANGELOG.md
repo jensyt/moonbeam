@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `#[route]` no longer emits an `unreachable_code` warning on newer Rust versions when an extractor's error type is uninhabited (such as `Infallible`).
+- `#[route]` handlers no longer obstruct local bindings that share the handler's name. The generated marker type is now an empty braced struct instead of a unit struct, so it only inhabits the type namespace. Handler bodies can now write `let accounts = ...;` inside `async fn accounts` while `router!` keeps referencing the handler as `get("/accounts") => accounts`.
+- **Breaking**: handler marker types are empty braced structs, so they are no longer usable as unit-struct *values*. Manually calling a handler now requires `RouteHandler::call(&(accounts {}), ...)` instead of `&accounts`.
+
 ## [0.9.1] - 2026-09-24
 
 ### Security

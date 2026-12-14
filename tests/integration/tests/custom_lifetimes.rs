@@ -39,9 +39,9 @@ fn test_spawn_custom_lifetimes() {
 		},
 		|tick| {
 			assert_eq!(router.0.value.get(), 42);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(router.0.value.get(), 43);
-			assert_eq!(tick.try_tick(), false);
+			assert!(!tick.try_tick());
 		},
 	);
 }
@@ -74,9 +74,9 @@ fn test_server_custom_lifetimes() {
 		},
 		|tick| {
 			assert_eq!(server.0.value.get(), 42);
-			assert_eq!(tick.try_tick(), true);
+			assert!(tick.try_tick());
 			assert_eq!(server.0.value.get(), 43);
-			assert_eq!(tick.try_tick(), false);
+			assert!(!tick.try_tick());
 		},
 	);
 }
@@ -118,11 +118,11 @@ fn test_middleware_custom_lifetimes() {
 		|tick| {
 			assert_eq!(router.0.value.get(), 42);
 			// Both middleware and route handler spawn a task that increments the count
-			assert_eq!(tick.try_tick(), true); // First task
+			assert!(tick.try_tick()); // First task
 			assert_eq!(router.0.value.get(), 43);
-			assert_eq!(tick.try_tick(), true); // Second task
+			assert!(tick.try_tick()); // Second task
 			assert_eq!(router.0.value.get(), 44);
-			assert_eq!(tick.try_tick(), false);
+			assert!(!tick.try_tick());
 		},
 	);
 }

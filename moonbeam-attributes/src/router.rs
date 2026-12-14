@@ -568,8 +568,11 @@ fn generate_group_arm(group: &[&FinalRoute], state: &TokenStream) -> TokenStream
 		// Build the middleware chain
 		let mut call_chain = match handler {
 			Handler::Path(p) => {
+				// Handlers are zero-sized *empty braced* structs (see the `#[route]` macro), so
+				// they must be constructed as a struct literal rather than named as a unit-struct
+				// value.
 				quote! {
-					::moonbeam::router::RouteHandler::call(&#p, req, &params, spawner, #state).await.into()
+					::moonbeam::router::RouteHandler::call(&(#p {}), req, &params, spawner, #state).await.into()
 				}
 			}
 			Handler::Bang(_) => quote! {
