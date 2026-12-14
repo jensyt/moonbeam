@@ -1,9 +1,33 @@
 //! TLS config helper module.
 use futures_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::ServerConfig;
+use rustls::crypto::CryptoProvider;
 use std::fs::File;
 use std::io::{BufReader, Error, ErrorKind, Result};
 use std::path::Path;
+use std::sync::Arc;
+
+/// Resolve the cryptographic provider to use for TLS configs.
+///
+/// For backward compatibility, we install a process-default provider via
+/// [`CryptoProvider::install_default`] if none has been installed by the application. This
+/// preserves rustls' previous auto-install behavior for applications that don't call
+/// `install_default` themselves.
+pub(crate) fn crypto_provider() -> Arc<CryptoProvider> {
+	if let Some(provider) = CryptoProvider::get_default() {
+		return provider.clone();
+	}
+
+	// No application-installed provider: fall back to the built-in one and install it as the
+	// process default, matching the old `builder()` auto-install behavior.
+	let r = CryptoProvider::install_default(rustls::crypto::aws_lc_rs::default_provider());
+	match r {
+		Ok(()) => CryptoProvider::get_default()
+			.cloned()
+			.expect("CryptoProvider should return a default after successful install"),
+		Err(c) => c,
+	}
+}
 
 /// Configuration for TLS encryption.
 ///
@@ -56,7 +80,9 @@ impl TlsConfig {
 	/// Convert this configuration into an [`ServerConfig`] for use with
 	/// [`futures_rustls::TlsAcceptor`].
 	pub fn into_server_config(self) -> Result<ServerConfig> {
-		let mut config = ServerConfig::builder()
+		let mut config = ServerConfig::builder_with_provider(crypto_provider())
+			.with_safe_default_protocol_versions()
+			.map_err(|e| Error::new(ErrorKind::InvalidInput, e))?
 			.with_no_client_auth()
 			.with_single_cert(self.certs, self.key)
 			.map_err(|e| Error::new(ErrorKind::InvalidInput, e))?;

@@ -384,10 +384,13 @@ mod test {
 
 		let certs = vec![CertificateDer::from(cert_der.clone())];
 		let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der));
-		let server_config = rustls::ServerConfig::builder()
-			.with_no_client_auth()
-			.with_single_cert(certs, key)
-			.unwrap();
+		let server_config =
+			rustls::ServerConfig::builder_with_provider(crate::server::tls::crypto_provider())
+				.with_safe_default_protocol_versions()
+				.unwrap()
+				.with_no_client_auth()
+				.with_single_cert(certs, key)
+				.unwrap();
 
 		// Pick a random port
 		let addr = futures_lite::future::block_on(async {
@@ -413,9 +416,12 @@ mod test {
 		futures_lite::future::block_on(async {
 			let mut root_store = rustls::RootCertStore::empty();
 			root_store.add(CertificateDer::from(cert_der)).unwrap();
-			let client_config = rustls::ClientConfig::builder()
-				.with_root_certificates(root_store)
-				.with_no_client_auth();
+			let client_config =
+				rustls::ClientConfig::builder_with_provider(crate::server::tls::crypto_provider())
+					.with_safe_default_protocol_versions()
+					.unwrap()
+					.with_root_certificates(root_store)
+					.with_no_client_auth();
 
 			let connector = futures_rustls::TlsConnector::from(Arc::new(client_config));
 			let stream = async_net::TcpStream::connect(addr).await.unwrap();
