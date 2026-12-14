@@ -36,6 +36,7 @@ async fn users(_req: Request) -> Response {
 		.collect::<Vec<_>>()
 		.join(",");
 	match users.len() {
+		0 => Response::ok().with_body("0 ()", Body::DEFAULT_CONTENT_TYPE),
 		users => Response::ok().with_body(
 			format!("{} ({})", labels, users),
 			Body::DEFAULT_CONTENT_TYPE,
