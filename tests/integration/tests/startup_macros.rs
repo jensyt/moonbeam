@@ -1,4 +1,5 @@
-use moonbeam::{Body, Response, Shutdown, Spawner, bind, route, router};
+use moonbeam::server::{Shutdown, bind};
+use moonbeam::{Body, Response, Spawner, route, router};
 use std::{
 	cell::Cell,
 	io::{Read, Write},
@@ -117,7 +118,7 @@ fn bare_function_startup_works() {
 #[cfg(feature = "mt")]
 #[test]
 fn mt_router_runs_startup_once_per_worker_with_shared_state() {
-	use moonbeam::ThreadCount;
+	use moonbeam::server::ThreadCount;
 
 	struct MtState {
 		startups: Arc<AtomicUsize>,

@@ -1,4 +1,5 @@
-use moonbeam::{Body, Request, Response, Server, Shutdown, Spawner, bind, try_serve};
+use moonbeam::server::{Shutdown, bind, try_serve};
+use moonbeam::{Body, Request, Response, Server, Spawner};
 #[cfg(feature = "mt")]
 use std::sync::atomic::AtomicUsize;
 use std::{
@@ -44,10 +45,10 @@ fn request(addr: SocketAddr, path: &str) -> String {
 
 #[test]
 fn port_zero_local_addr_and_handle_shutdown() {
-	assert_send::<moonbeam::BoundServer>();
+	assert_send::<moonbeam::server::BoundServer>();
 	fn assert_send<T: Send>() {}
 	fn assert_send_sync<T: Send + Sync>() {}
-	assert_send_sync::<moonbeam::ServerHandle>();
+	assert_send_sync::<moonbeam::server::ServerHandle>();
 
 	let bound = bind("127.0.0.1:0").unwrap();
 	let addr = bound.local_addr();
@@ -337,7 +338,7 @@ impl Server for CountingServer {
 #[cfg(feature = "mt")]
 #[test]
 fn mt_handle_shutdown_and_per_worker_startup() {
-	use moonbeam::ThreadCount;
+	use moonbeam::server::ThreadCount;
 
 	let bound = bind("127.0.0.1:0").unwrap();
 	let addr = bound.local_addr();
@@ -372,7 +373,7 @@ fn mt_handle_shutdown_and_per_worker_startup() {
 #[cfg(feature = "mt")]
 #[test]
 fn mt_handler_spawned_task_drains_on_shutdown() {
-	use moonbeam::ThreadCount;
+	use moonbeam::server::ThreadCount;
 
 	let bound = bind("127.0.0.1:0").unwrap();
 	let addr = bound.local_addr();

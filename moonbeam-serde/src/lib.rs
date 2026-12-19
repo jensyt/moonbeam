@@ -1,7 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+use moonbeam::http::sse::SseEvent;
 use moonbeam::http::{FromBody, FromRequest};
-use moonbeam::{Body, Request, Response, SseEvent};
+use moonbeam::{Body, Request, Response};
 use serde::Serialize;
 use serde::de::Deserialize;
 
@@ -147,7 +148,7 @@ mod tests {
 
 	#[test]
 	fn test_json_from_request_content_type() {
-		use moonbeam::Header;
+		use moonbeam::http::Header;
 
 		let body = r#"{"id": 42, "name": "Jens"}"#.as_bytes();
 		let headers_valid = [Header {

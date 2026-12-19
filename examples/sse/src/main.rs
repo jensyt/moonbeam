@@ -1,5 +1,7 @@
 use async_io::Timer;
-use moonbeam::{AsyncStreamWriter, Body, Request, Response, Spawner, SseEvent, serve, server};
+use moonbeam::http::async_stream::AsyncStreamWriter;
+use moonbeam::http::sse::SseEvent;
+use moonbeam::{Body, Request, Response, Spawner, serve, server};
 use moonbeam_serde::WithJsonData;
 use serde::Serialize;
 use std::{cell::Cell, time::Duration};

@@ -257,7 +257,7 @@ mod test {
 
 	#[test]
 	fn test_serve() {
-		let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+		let bound = crate::server::bind("127.0.0.1:0").unwrap();
 		let addr = bound.local_addr();
 		let handle = bound.handle();
 
@@ -309,7 +309,7 @@ mod test {
 	fn test_serve_tls() {
 		let (server_config, client_config) = tls_configs();
 
-		let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+		let bound = crate::server::bind("127.0.0.1:0").unwrap();
 		let addr = bound.local_addr();
 		let handle = bound.handle();
 
@@ -347,7 +347,7 @@ mod test {
 
 		let (server_config, client_config) = tls_configs();
 
-		let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+		let bound = crate::server::bind("127.0.0.1:0").unwrap();
 		let addr = bound.local_addr();
 		let handle = bound.handle();
 

@@ -1,4 +1,4 @@
-use moonbeam::{Request, Response, Spawner, server, assets::get_asset};
+use moonbeam::{Request, Response, Spawner, assets::get_asset, server};
 
 #[server(StaticServer)]
 async fn serve(req: Request, _spawner: Spawner) -> Response {

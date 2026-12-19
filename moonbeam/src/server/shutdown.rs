@@ -57,7 +57,7 @@ use std::{
 /// # Example
 ///
 /// ```no_run
-/// use moonbeam::Shutdown;
+/// use moonbeam::server::Shutdown;
 ///
 /// pub async fn background(shutdown: Shutdown) {
 ///     // Wait cooperatively for shutdown; this future is cancellation-safe.

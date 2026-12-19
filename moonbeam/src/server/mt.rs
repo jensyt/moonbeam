@@ -303,12 +303,12 @@ mod test {
 
 	#[test]
 	fn test_serve_multi() {
-		let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+		let bound = crate::server::bind("127.0.0.1:0").unwrap();
 		let addr = bound.local_addr();
 		let handle = bound.handle();
 
 		let server_thread = std::thread::spawn(move || {
-			bound.serve_multi(crate::ThreadCount::Count(2), || MockServer)
+			bound.serve_multi(crate::server::ThreadCount::Count(2), || MockServer)
 		});
 
 		futures_lite::future::block_on(async {
@@ -335,8 +335,10 @@ mod test {
 		let addr = listener.local_addr().unwrap();
 
 		let error =
-			crate::server::try_serve_multi(addr, crate::ThreadCount::Count(2), || MockServer)
-				.expect_err("try_serve_multi should fail when the address is already bound");
+			crate::server::try_serve_multi(addr, crate::server::ThreadCount::Count(2), || {
+				MockServer
+			})
+			.expect_err("try_serve_multi should fail when the address is already bound");
 		assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
 	}
 
@@ -402,12 +404,14 @@ mod test {
 		fn test_serve_multi_tls() {
 			let (server_config, client_config) = tls_configs();
 
-			let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+			let bound = crate::server::bind("127.0.0.1:0").unwrap();
 			let addr = bound.local_addr();
 			let handle = bound.handle();
 
 			let server_thread = std::thread::spawn(move || {
-				bound.serve_multi_tls(crate::ThreadCount::Count(2), server_config, || MockServer)
+				bound.serve_multi_tls(crate::server::ThreadCount::Count(2), server_config, || {
+					MockServer
+				})
 			});
 
 			futures_lite::future::block_on(async {
@@ -427,7 +431,7 @@ mod test {
 
 			let error = crate::server::try_serve_multi_tls(
 				addr,
-				crate::ThreadCount::Count(2),
+				crate::server::ThreadCount::Count(2),
 				server_config,
 				|| MockServer,
 			)
@@ -444,7 +448,7 @@ mod test {
 
 			let (server_config, client_config) = tls_configs();
 
-			let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+			let bound = crate::server::bind("127.0.0.1:0").unwrap();
 			let addr = bound.local_addr();
 			let handle = bound.handle();
 
@@ -452,7 +456,7 @@ mod test {
 			let started_count = started.clone();
 			let server_thread = std::thread::spawn(move || {
 				bound.serve_multi_tls_with_startup(
-					crate::ThreadCount::Count(2),
+					crate::server::ThreadCount::Count(2),
 					server_config,
 					|| MockServer,
 					move |_server, _spawner, _shutdown| {

@@ -79,7 +79,7 @@ use std::{
 ///
 /// # Example
 /// ```no_run
-/// let server = moonbeam::bind("127.0.0.1:0").expect("bind failed");
+/// let server = moonbeam::server::bind("127.0.0.1:0").expect("bind failed");
 /// println!("listening on {}", server.local_addr());
 /// ```
 pub fn bind(addr: impl ToSocketAddrs) -> io::Result<BoundServer> {
@@ -112,7 +112,8 @@ pub fn bind(addr: impl ToSocketAddrs) -> io::Result<BoundServer> {
 /// # Example
 ///
 /// ```no_run
-/// use moonbeam::{Request, Response, Server, Spawner, bind};
+/// use moonbeam::server::bind;
+/// use moonbeam::{Request, Response, Server, Spawner};
 ///
 /// struct Hello;
 ///
@@ -347,7 +348,7 @@ fn no_startup<'exec, T>(_server: &'exec T, _spawner: Spawner<'exec>, _shutdown: 
 /// # Example
 ///
 /// ```no_run
-/// let bound = moonbeam::bind("127.0.0.1:0")?;
+/// let bound = moonbeam::server::bind("127.0.0.1:0")?;
 /// let handle = bound.handle();
 /// let token = handle.shutdown_token();
 ///
@@ -479,7 +480,8 @@ where
 ///
 /// # Example
 /// ```no_run
-/// use moonbeam::{Server, Request, Response, Spawner, serve_multi, ThreadCount};
+/// use moonbeam::server::{ThreadCount, serve_multi};
+/// use moonbeam::{Server, Request, Response, Spawner};
 ///
 /// struct MyServer;
 ///
@@ -546,7 +548,8 @@ pub fn serve_multi_tls<F, T: Server>(
 /// # Example
 ///
 /// ```no_run
-/// use moonbeam::{Request, Response, Server, Spawner, try_serve};
+/// use moonbeam::server::try_serve;
+/// use moonbeam::{Request, Response, Server, Spawner};
 ///
 /// struct Hello;
 ///
@@ -579,7 +582,8 @@ where
 /// # Example
 ///
 /// ```no_run
-/// use moonbeam::{Request, Response, Server, Spawner, TlsConfig, try_serve_tls};
+/// use moonbeam::server::{TlsConfig, try_serve_tls};
+/// use moonbeam::{Request, Response, Server, Spawner};
 ///
 /// struct Hello;
 ///
@@ -620,7 +624,8 @@ where
 /// # Example
 ///
 /// ```no_run
-/// use moonbeam::{Request, Response, Server, Spawner, ThreadCount, try_serve_multi};
+/// use moonbeam::server::{ThreadCount, try_serve_multi};
+/// use moonbeam::{Request, Response, Server, Spawner};
 ///
 /// struct Hello;
 ///
@@ -659,7 +664,8 @@ where
 /// # Example
 ///
 /// ```no_run
-/// use moonbeam::{Request, Response, Server, Spawner, ThreadCount, TlsConfig, try_serve_multi_tls};
+/// use moonbeam::server::{ThreadCount, TlsConfig, try_serve_multi_tls};
+/// use moonbeam::{Request, Response, Server, Spawner};
 ///
 /// struct Hello;
 ///

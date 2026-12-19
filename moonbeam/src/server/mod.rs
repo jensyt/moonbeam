@@ -6,44 +6,50 @@
 //! by a `LocalExecutor` on the main thread. This allows for simple state management
 //! without the need for `Send`/`Sync` or `Arc`/`Mutex`.
 //!
-//! ## Submodules and Public Surface
+//! ## Public Surface
 //!
-//! - [`lifecycle`]: The single public lifecycle entry-point surface: [`bind`], [`BoundServer`]
-//!   (with `serve*` and `serve*_with_startup` methods), [`ServerHandle`], [`try_serve`], and the
-//!   legacy `serve`, `serve_tls`, `serve_multi`, and `serve_multi_tls` wrappers. Start here for
-//!   binding, serving, startup hooks, and programmatic shutdown.
-//! - [`st`]: Single-threaded runtime internals (accept/drain loop); re-exports the legacy [`serve`]
-//!   wrapper (and `serve_tls` with the `tls` feature) as compatibility aliases.
-//! - `mt`: Multi-threaded share-nothing runtime internals, available with the `mt` feature;
-//!   re-exports the legacy `serve_multi` wrapper (and `serve_multi_tls` with `mt` + `tls`) as
-//!   compatibility aliases.
-//! - [`task`]: Task management and spawning via [`Spawner`]. Tracked tasks spawned
-//!   through a spawner drain on shutdown; task tracking and draining are unconditional across
-//!   feature combinations.
-//! - `tls`: TLS configuration helpers, available with the `tls` feature.
-//! - Private `shutdown` module: defines [`Shutdown`], the shared cooperative shutdown token that
-//!   is re-exported here and at the crate root. `Shutdown` is intentionally `Arc`-backed as a
-//!   cross-thread control token even though server state stays share-nothing.
-//! - Private `signals` module: drives the [`Shutdown`] token from OS signals when the `signals`
-//!   feature is enabled (first `SIGINT`/`SIGTERM` triggers graceful shutdown; a second forces it
-//!   and aborts task drain). The `signals` feature gates only OS signal handling and that
-//!   second-signal force; it does not gate task tracking/drain or programmatic shutdown through
-//!   [`ServerHandle::shutdown`] or [`Shutdown::trigger`].
+//! This module is the canonical home for everything about running a server:
 //!
-//! Feature-gated serving entry points follow their transport/worker requirements: `serve_tls`,
-//! `try_serve_tls`, and `BoundServer::serve_tls*` require `tls`; `serve_multi`,
-//! `try_serve_multi`, and `BoundServer::serve_multi*` require `mt`; `serve_multi_tls`,
-//! `try_serve_multi_tls`, and `BoundServer::serve_multi_tls*` require `mt` + `tls`. The core
-//! lifecycle API (`bind`, `BoundServer`, `ServerHandle`, `Shutdown`, `serve`, `try_serve`,
-//! `BoundServer::serve`, and `BoundServer::serve_with_startup`) is available in all feature
-//! combinations.
+//! - The [`Server`] trait, the primary interface for handling requests. It is typically
+//!   implemented using the `#[server]` or `router!` macros. For ease of use without macros, there
+//!   are also helpers ([`AsyncFnServer`] and [`StatelessAsyncFnServer`]) that allow you to define
+//!   request handlers using simple async functions.
+//! - The serving entry points: [`bind`] binds synchronously and returns a [`BoundServer`] that owns
+//!   the listener and knows its actual local address (useful for port `0`); [`BoundServer`] exposes
+//!   `serve*` and `serve*_with_startup` methods; [`ServerHandle`] is a cheap, cloneable,
+//!   `Send + Sync` external control handle returned by [`BoundServer::handle`]; [`try_serve`] and
+//!   the legacy [`serve`], `serve_tls`, `serve_multi`, and `serve_multi_tls` wrappers combine
+//!   binding and serving.
+//! - Supporting types: [`Shutdown`] is the shared cooperative shutdown token; `ThreadCount` (with
+//!   `mt`) configures worker threads; `TlsConfig` (with `tls`) configures TLS.
+//! - [`task`]: Task management and spawning via [`Spawner`], plus the testing harness. Tracked
+//!   tasks spawned through a spawner drain on shutdown.
 //!
-//! ## Core Trait: `Server`
+//! Shutdown is cooperative and shared through [`Shutdown`]. Triggering shutdown through
+//! [`ServerHandle::shutdown`], [`Shutdown::trigger`], or the first OS signal (with `signals`) stops
+//! the accept loop, closes the listener, wakes [`Shutdown`] waiters, and then drains tracked tasks
+//! spawned through a [`Spawner`]. Startup hooks (`BoundServer::serve*_with_startup`) receive `&Server`,
+//! a [`Spawner`], and a clone of the [`Shutdown`] token; multi-threaded variants run the hook once
+//! per worker thread with that worker's local instance and spawner.
 //!
-//! The [`Server`] trait is the primary interface for handling requests. It is typically
-//! implemented using the `#[server]` or `router!` macros. For ease of use without macros, there are
-//! also helpers ([`AsyncFnServer`] and [`StatelessAsyncFnServer`]) that allow you to define request
-//! handlers using simple async functions.
+//! ### Legacy entry points
+//!
+//! The free functions [`serve`], `serve_tls`, `serve_multi`, and `serve_multi_tls` are thin
+//! wrappers over [`bind`] and the matching [`BoundServer`] `serve*` method. They accept any
+//! `impl std::net::ToSocketAddrs`, bind synchronously **before** constructing the runtime,
+//! spawning worker threads, or calling the server factory, and still panic with
+//! `"Failed to bind to socket"` if binding fails. Unlike [`BoundServer`]'s `serve*` methods and
+//! [`try_serve`], accept errors are logged and not returned. Prefer [`bind`] or [`try_serve`] when
+//! you need the bound address, programmatic shutdown, startup hooks, or fallible error handling.
+//!
+//! ### Feature gates
+//!
+//! Serving entry points follow their transport/worker requirements: `serve_tls`, `try_serve_tls`,
+//! and `BoundServer::serve_tls*` require `tls`; `serve_multi`, `try_serve_multi`, and
+//! `BoundServer::serve_multi*` require `mt`; `serve_multi_tls`, `try_serve_multi_tls`, and
+//! `BoundServer::serve_multi_tls*` require `mt` + `tls`. The core API ([`bind`], [`BoundServer`],
+//! [`ServerHandle`], [`Shutdown`], [`serve`], [`try_serve`], `BoundServer::serve`, and
+//! `BoundServer::serve_with_startup`) is available in all feature combinations.
 
 use crate::http::{Body, Request, Response, canonical_reason};
 use crate::tracing::{self, Instrument};
@@ -73,19 +79,17 @@ static REQUEST_ID_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 #[cfg(feature = "compress")]
 mod compress;
 mod helpers;
-pub mod lifecycle;
+mod lifecycle;
 #[cfg(feature = "mt")]
-#[cfg_attr(docsrs, doc(cfg(feature = "mt")))]
-pub mod mt;
+mod mt;
 mod parsing;
 mod shutdown;
 mod signals;
-pub mod st;
+mod st;
 pub mod task;
 mod task_tracker;
 #[cfg(feature = "tls")]
-#[cfg_attr(docsrs, doc(cfg(feature = "tls")))]
-pub mod tls;
+mod tls;
 
 pub use helpers::{AsyncFnServer, LifetimeDummy, StatelessAsyncFnServer};
 #[cfg(feature = "mt")]
@@ -111,6 +115,9 @@ pub use lifecycle::{BoundServer, ServerHandle, bind, serve, try_serve};
 #[cfg_attr(docsrs, doc(cfg(feature = "mt")))]
 pub use mt::ThreadCount;
 pub use shutdown::Shutdown;
+#[cfg(feature = "tls")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tls")))]
+pub use tls::TlsConfig;
 
 /// Returns the maximum allowed size for an HTTP request body in bytes.
 ///

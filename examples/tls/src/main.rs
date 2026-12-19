@@ -1,4 +1,5 @@
-use moonbeam::{Body, Request, Response, Spawner, TlsConfig, server};
+use moonbeam::server::{ThreadCount, TlsConfig, serve_multi_tls, serve_tls};
+use moonbeam::{Body, Request, Response, Spawner, server};
 use std::env;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -43,7 +44,7 @@ fn main() {
 	if multi_threaded {
 		println!("Mode: Multi-threaded (share-nothing isolation)");
 		let next_id = AtomicUsize::new(0);
-		moonbeam::serve_multi_tls(addr, moonbeam::ThreadCount::Default, server_config, || {
+		serve_multi_tls(addr, ThreadCount::Default, server_config, || {
 			let id = next_id.fetch_add(1, Ordering::Relaxed);
 			HelloWorld(State {
 				thread_id: Some(id),
@@ -51,7 +52,7 @@ fn main() {
 		});
 	} else {
 		println!("Mode: Single-threaded (run with --multi for multi-threaded mode)");
-		moonbeam::serve_tls(addr, server_config, || {
+		serve_tls(addr, server_config, || {
 			HelloWorld(State { thread_id: None })
 		});
 	}

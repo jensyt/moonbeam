@@ -102,6 +102,11 @@ Moonbeam honors the following environment variables:
 
 ## Examples
 
+The serving entry points and their supporting types — `bind`, `BoundServer`, `ServerHandle`,
+`Shutdown`, `serve`, `try_serve`, and the `tls`/`mt` variants `serve_tls`, `serve_multi`,
+`serve_multi_tls`, `ThreadCount`, and `TlsConfig` — live in `moonbeam::server`. `moonbeam::serve`
+is also re-exported at the crate root for convenience.
+
 ### Stateless Server
 
 The simplest way to use Moonbeam.
@@ -217,7 +222,8 @@ fn main() {
 Use the `mt` feature flag to scale across multiple CPU cores.
 
 ```rust,no_run
-use moonbeam::{Request, Response, ThreadCount, Body, Spawner, server, serve_multi};
+use moonbeam::server::{ThreadCount, serve_multi};
+use moonbeam::{Request, Response, Body, Spawner, server};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct WorkerState {
@@ -250,7 +256,8 @@ fn main() {
 Secure your server using the `tls` feature.
 
 ```rust,no_run
-use moonbeam::{Body, Request, Response, Spawner, server, TlsConfig, serve_tls};
+use moonbeam::server::{TlsConfig, serve_tls};
+use moonbeam::{Body, Request, Response, Spawner, server};
 
 #[server(HelloWorld)]
 async fn serve(_request: Request, _spawner: Spawner) -> Response {
@@ -278,7 +285,8 @@ synchronously and can spawn async tasks with the spawner. Background tasks shoul
 hold the drain open for the full drain timeout (60 seconds).
 
 ```rust,no_run
-use moonbeam::{Body, Request, Response, Shutdown, Spawner, bind, server};
+use moonbeam::server::{Shutdown, bind};
+use moonbeam::{Body, Request, Response, Spawner, server};
 use std::{cell::Cell, thread, time::Duration};
 
 struct AppState {
@@ -348,7 +356,8 @@ shutdown path; press it a second time to force exit during drain.
 For programmatic control and port-0 binding, use `bind`:
 
 ```rust,no_run
-use moonbeam::{Response, Server, Request, Spawner, bind};
+use moonbeam::server::bind;
+use moonbeam::{Response, Server, Request, Spawner};
 
 struct Hello;
 
@@ -381,7 +390,8 @@ fn main() -> std::io::Result<()> {
 Moonbeam supports native `AsyncRead` response bodies, completely bypassing the background thread pool and allowing highly efficient real-time streaming, like Server-Sent Events (SSE). It includes several helpers to make this easy, like `Response::new_from_sse_fn`.
 
 ```rust,no_run
-use moonbeam::{server, serve, Response, Request, Spawner, SseEvent};
+use moonbeam::http::sse::SseEvent;
+use moonbeam::{server, serve, Response, Request, Spawner};
 
 #[server(AsyncStreamServer)]
 async fn handler(_request: Request, _spawner: Spawner) -> Response {

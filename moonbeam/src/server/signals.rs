@@ -73,15 +73,12 @@ impl SignalSource {
 			tracing::info!(?signal, "Received signal, shutting down");
 			shutdown.trigger();
 
-			match signals.next().await {
-				Some(signal) => {
-					let _ = &signal;
-					tracing::warn!(?signal, "Received signal, forcing shutdown");
-					shutdown.force();
-				}
-				None => {
-					tracing::warn!("Signal stream ended; continuing graceful shutdown");
-				}
+			if let Some(signal) = signals.next().await {
+				let _ = &signal;
+				tracing::warn!(?signal, "Received signal, forcing shutdown");
+				shutdown.force();
+			} else {
+				tracing::warn!("Signal stream ended; continuing graceful shutdown");
 			}
 		}
 		#[cfg(not(feature = "signals"))]

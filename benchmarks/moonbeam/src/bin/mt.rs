@@ -1,4 +1,5 @@
-use moonbeam::{Body, Request, Response, Spawner, ThreadCount, serve_multi, server};
+use moonbeam::server::{ThreadCount, serve_multi};
+use moonbeam::{Body, Request, Response, Spawner, server};
 
 #[server(HelloWorld)]
 async fn serve(_req: Request, _spawner: Spawner) -> Response {
@@ -7,9 +8,5 @@ async fn serve(_req: Request, _spawner: Spawner) -> Response {
 
 pub fn main() {
 	println!("Moonbeam (MT) listening on http://127.0.0.1:3030/");
-	serve_multi(
-		"127.0.0.1:3030",
-		ThreadCount::Count(4),
-		|| HelloWorld,
-	);
+	serve_multi("127.0.0.1:3030", ThreadCount::Count(4), || HelloWorld);
 }

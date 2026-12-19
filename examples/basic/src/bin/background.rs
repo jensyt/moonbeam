@@ -1,4 +1,5 @@
-use moonbeam::{Body, Request, Response, Shutdown, Spawner, bind, server};
+use moonbeam::server::{Shutdown, bind};
+use moonbeam::{Body, Request, Response, Spawner, server};
 use std::{cell::Cell, thread, time::Duration};
 
 struct AppState {
