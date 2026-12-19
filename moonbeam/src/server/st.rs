@@ -13,51 +13,29 @@
 //! - I/O is asynchronous, so multiple connections can be handled concurrently.
 //! - If a handler performs blocking I/O or heavy CPU work, it will block all other connections.
 
-use super::signal_gate::SignalGate;
-use super::task::{Executor, Spawner};
+use super::shutdown::Shutdown;
+use super::signals::SignalSource;
+use super::task::{DRAIN_TIMEOUT, Executor, Spawner};
 use super::{Server, handle_socket};
 use crate::tracing::{self, Instrument};
-use async_net::{AsyncToSocketAddrs, TcpListener};
+use async_net::TcpListener;
+use futures_lite::FutureExt;
 #[cfg(feature = "tls")]
 use rustls::ServerConfig;
-use std::io::ErrorKind;
+use std::io;
 use std::pin::pin;
 
-/// Starts the server on the specified address using a single-threaded local executor.
-///
-/// This function blocks the current thread and runs the server loop, driving all incoming async
-/// connections concurrently on a single thread. Because it uses a `LocalExecutor`, you can safely
-/// use non-Send/Sync types like `Cell` and `RefCell` in your server state.
-///
-/// For consistency with [`serve_multi`](super::mt::serve_multi), this function takes a state
-/// factory that is called once to create the server state.
-///
-/// # Warning
-/// CPU-heavy operations or synchronous blocking I/O inside your handlers will block the entire
-/// server. Use `blocking::unblock` for these tasks.
-///
-/// # Example
-/// ```no_run
-/// use moonbeam::{Server, Request, Response, Spawner, serve};
-///
-/// struct MyServer;
-///
-/// impl Server for MyServer {
-///     async fn route<'exec: 'req, 'req>(
-///         &'exec self,
-///         _req: Request<'req, 'req>,
-///         _spawner: Spawner<'exec>,
-///     ) -> Response<'req> {
-///         Response::ok()
-///     }
-/// }
-///
-/// serve("127.0.0.1:8080", || MyServer);
-/// ```
-pub fn serve<F, T>(addr: impl AsyncToSocketAddrs, factory: F)
+/// Runs a single-threaded server on an already-bound listener.
+pub(super) fn serve_bound<F, T, S>(
+	listener: TcpListener,
+	shutdown: Shutdown,
+	factory: F,
+	startup: S,
+) -> io::Result<()>
 where
 	F: FnOnce() -> T,
 	T: Server,
+	S: for<'exec> FnOnce(&'exec T, Spawner<'exec>, Shutdown),
 {
 	let server = factory();
 	let executor = pin!(Executor::new());
@@ -65,53 +43,69 @@ where
 	// is shorter than server, which is local.
 	let spawner = unsafe { executor.as_ref().spawner() };
 	async_io::block_on(executor.run(async {
-		let listener = TcpListener::bind(addr)
-			.await
-			.expect("Failed to bind to socket");
-		accept_loop(listener, &server, spawner).await;
-	}));
+		startup(&server, spawner, shutdown.clone());
+		let signals = SignalSource::new();
+		let signal_shutdown = shutdown.clone();
+
+		let lifecycle = async {
+			let result = accept_loop(listener, &server, spawner, &shutdown).await;
+			// Idempotent; also covers the accept-error path.
+			shutdown.trigger();
+			spawner
+				.drain(DRAIN_TIMEOUT, shutdown.wait_forced())
+				.await
+				.log();
+			result
+		};
+
+		let signal = async {
+			signals.drive(signal_shutdown).await;
+			Ok(())
+		};
+
+		lifecycle.or(signal).await
+	}))
 }
 
 async fn accept_loop<'server: 'exec, 'exec, S: Server>(
 	listener: TcpListener,
 	server: &'server S,
 	spawner: Spawner<'exec>,
-) {
-	let mut gate = SignalGate::new();
-
+	shutdown: &Shutdown,
+) -> io::Result<()> {
 	loop {
-		match gate.or_signal(listener.accept()).await {
-			Ok((socket, _addr)) => {
+		match shutdown.run_until_shutdown(listener.accept()).await {
+			Some(Ok((socket, _addr))) => {
 				let _ = socket.set_nodelay(true);
 				spawner.spawn(
 					handle_socket(socket, server, spawner)
 						.instrument(tracing::info_span!("conn", remote = %_addr)),
 				);
 			}
-			Err(error) => {
-				if error.kind() == ErrorKind::Interrupted {
-					tracing::debug!(?error, "Got signal to shut down");
-				} else {
-					tracing::error!(?error, "Failed to accept connection, shutting down");
-				}
-				break;
+			Some(Err(error)) => {
+				tracing::error!(?error, "Failed to accept connection, shutting down");
+				return Err(error);
+			}
+			None => {
+				tracing::debug!("Shutdown requested");
+				return Ok(());
 			}
 		}
 	}
-
-	gate.wait_for_shutdown(spawner).await;
 }
 
-/// Serves a single-threaded HTTPS server using TLS.
-///
-/// Under the hood, TLS handshakes are processed asynchronously in spawned tasks
-/// to ensure that the accept loop is not blocked by slow TLS handshakes.
 #[cfg(feature = "tls")]
-#[cfg_attr(docsrs, doc(cfg(feature = "tls")))]
-pub fn serve_tls<F, T>(addr: impl AsyncToSocketAddrs, tls_config: ServerConfig, factory: F)
+pub(super) fn serve_bound_tls<F, T, S>(
+	listener: TcpListener,
+	tls_config: ServerConfig,
+	shutdown: Shutdown,
+	factory: F,
+	startup: S,
+) -> io::Result<()>
 where
 	F: FnOnce() -> T,
 	T: Server,
+	S: for<'exec> FnOnce(&'exec T, Spawner<'exec>, Shutdown),
 {
 	let server = factory();
 	let executor = pin!(Executor::new());
@@ -119,11 +113,28 @@ where
 	// lifetime is shorter than server, which is local.
 	let spawner = unsafe { executor.as_ref().spawner() };
 	async_io::block_on(executor.run(async {
-		let listener = TcpListener::bind(addr)
-			.await
-			.expect("Failed to bind to socket");
-		accept_loop_tls(listener, tls_config, &server, spawner).await;
-	}));
+		startup(&server, spawner, shutdown.clone());
+		let signals = SignalSource::new();
+		let signal_shutdown = shutdown.clone();
+
+		let lifecycle = async {
+			let result = accept_loop_tls(listener, tls_config, &server, spawner, &shutdown).await;
+			// Idempotent; also covers the accept-error path.
+			shutdown.trigger();
+			spawner
+				.drain(DRAIN_TIMEOUT, shutdown.wait_forced())
+				.await
+				.log();
+			result
+		};
+
+		let signal = async {
+			signals.drive(signal_shutdown).await;
+			Ok(())
+		};
+
+		lifecycle.or(signal).await
+	}))
 }
 
 #[cfg(feature = "tls")]
@@ -132,16 +143,16 @@ async fn accept_loop_tls<'server: 'exec, 'exec, S: Server>(
 	tls_config: ServerConfig,
 	server: &'server S,
 	spawner: Spawner<'exec>,
-) {
+	shutdown: &Shutdown,
+) -> io::Result<()> {
 	use futures_rustls::TlsAcceptor;
 	use std::sync::Arc;
 
-	let mut gate = SignalGate::new();
 	let acceptor = TlsAcceptor::from(Arc::new(tls_config));
 
 	loop {
-		match gate.or_signal(listener.accept()).await {
-			Ok((socket, _addr)) => {
+		match shutdown.run_until_shutdown(listener.accept()).await {
+			Some(Ok((socket, _addr))) => {
 				let _ = socket.set_nodelay(true);
 				let acceptor = acceptor.clone();
 				spawner.spawn(async move {
@@ -157,18 +168,16 @@ async fn accept_loop_tls<'server: 'exec, 'exec, S: Server>(
 					}
 				});
 			}
-			Err(error) => {
-				if error.kind() == ErrorKind::Interrupted {
-					tracing::debug!(?error, "Got signal to shut down");
-				} else {
-					tracing::error!(?error, "Failed to accept connection, shutting down");
-				}
-				break;
+			Some(Err(error)) => {
+				tracing::error!(?error, "Failed to accept connection, shutting down");
+				return Err(error);
+			}
+			None => {
+				tracing::debug!("Shutdown requested");
+				return Ok(());
 			}
 		}
 	}
-
-	gate.wait_for_shutdown(spawner).await;
 }
 
 #[cfg(test)]
@@ -191,50 +200,10 @@ mod test {
 		}
 	}
 
-	#[test]
-	fn test_serve() {
-		use async_net::TcpListener;
-		use std::time::Duration;
-
-		// Pick a random port by binding to 0 and getting the address
-		let addr = futures_lite::future::block_on(async {
-			let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-			listener.local_addr().unwrap()
-		});
-
-		// Spawn server in a thread
-		std::thread::spawn(move || {
-			serve(addr, || MockServer);
-		});
-
-		// Give it a moment to start
-		std::thread::sleep(Duration::from_millis(100));
-
-		// Connect
-		futures_lite::future::block_on(async {
-			let mut stream = async_net::TcpStream::connect(addr).await.unwrap();
-			stream
-				.write_all(b"GET /serve HTTP/1.1\r\n\r\n")
-				.await
-				.unwrap();
-
-			let mut buf = vec![0u8; 1024];
-			let n = stream.read(&mut buf).await.unwrap();
-			let response = std::str::from_utf8(&buf[..n]).unwrap();
-
-			assert!(response.contains("Hello /serve"));
-		});
-	}
-
-	#[test]
 	#[cfg(feature = "tls")]
-	fn test_serve_tls() {
-		use async_net::TcpListener;
-		use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
-		use std::sync::Arc;
-		use std::time::Duration;
+	fn tls_configs() -> (rustls::ServerConfig, rustls::ClientConfig) {
+		use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
-		// Generate cert
 		let subject_alt_names = vec!["127.0.0.1".to_string(), "localhost".to_string()];
 		let cert = rcgen::generate_simple_self_signed(subject_alt_names).unwrap();
 		let cert_der = cert.cert.der().to_vec();
@@ -250,47 +219,157 @@ mod test {
 				.with_single_cert(certs, key)
 				.unwrap();
 
-		// Pick a random port
-		let addr = futures_lite::future::block_on(async {
-			let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-			listener.local_addr().unwrap()
-		});
+		let mut root_store = rustls::RootCertStore::empty();
+		root_store.add(CertificateDer::from(cert_der)).unwrap();
+		let client_config =
+			rustls::ClientConfig::builder_with_provider(crate::server::tls::crypto_provider())
+				.with_safe_default_protocol_versions()
+				.unwrap()
+				.with_root_certificates(root_store)
+				.with_no_client_auth();
 
-		// Spawn server in a thread
-		let server_config_clone = server_config.clone();
-		std::thread::spawn(move || {
-			serve_tls(addr, server_config_clone, || MockServer);
-		});
+		(server_config, client_config)
+	}
 
-		// Give it a moment to start
-		std::thread::sleep(Duration::from_millis(100));
+	#[cfg(feature = "tls")]
+	async fn tls_request(
+		addr: std::net::SocketAddr,
+		client_config: rustls::ClientConfig,
+		path: &str,
+	) -> String {
+		use rustls::pki_types::ServerName;
+		use std::sync::Arc;
 
-		// Connect as client
+		let connector = futures_rustls::TlsConnector::from(Arc::new(client_config));
+		let stream = async_net::TcpStream::connect(addr).await.unwrap();
+		let domain = ServerName::try_from("127.0.0.1").unwrap();
+		let mut tls_stream = connector.connect(domain, stream).await.unwrap();
+
+		tls_stream
+			.write_all(format!("GET {path} HTTP/1.1\r\nConnection: close\r\n\r\n").as_bytes())
+			.await
+			.unwrap();
+
+		let mut buf = vec![0u8; 1024];
+		let n = tls_stream.read(&mut buf).await.unwrap();
+		std::str::from_utf8(&buf[..n]).unwrap().to_string()
+	}
+
+	#[test]
+	fn test_serve() {
+		let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+		let addr = bound.local_addr();
+		let handle = bound.handle();
+
+		let server_thread = std::thread::spawn(move || bound.serve(|| MockServer));
+
 		futures_lite::future::block_on(async {
-			let mut root_store = rustls::RootCertStore::empty();
-			root_store.add(CertificateDer::from(cert_der)).unwrap();
-			let client_config =
-				rustls::ClientConfig::builder_with_provider(crate::server::tls::crypto_provider())
-					.with_safe_default_protocol_versions()
-					.unwrap()
-					.with_root_certificates(root_store)
-					.with_no_client_auth();
-
-			let connector = futures_rustls::TlsConnector::from(Arc::new(client_config));
-			let stream = async_net::TcpStream::connect(addr).await.unwrap();
-			let domain = ServerName::try_from("127.0.0.1").unwrap();
-			let mut tls_stream = connector.connect(domain, stream).await.unwrap();
-
-			tls_stream
-				.write_all(b"GET /serve_tls HTTP/1.1\r\n\r\n")
+			let mut stream = async_net::TcpStream::connect(addr).await.unwrap();
+			stream
+				.write_all(b"GET /serve HTTP/1.1\r\nConnection: close\r\n\r\n")
 				.await
 				.unwrap();
 
 			let mut buf = vec![0u8; 1024];
-			let n = tls_stream.read(&mut buf).await.unwrap();
+			let n = stream.read(&mut buf).await.unwrap();
 			let response = std::str::from_utf8(&buf[..n]).unwrap();
 
+			assert!(response.contains("Hello /serve"));
+		});
+
+		handle.shutdown();
+		server_thread.join().unwrap().unwrap();
+	}
+
+	#[test]
+	fn test_serve_bind_failure_panics() {
+		use std::panic::{AssertUnwindSafe, catch_unwind};
+
+		let _listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = _listener.local_addr().unwrap();
+
+		let panic = catch_unwind(AssertUnwindSafe(|| {
+			crate::serve(addr, || MockServer);
+		}))
+		.expect_err("serve should panic when the address is already bound");
+
+		let message = panic
+			.downcast_ref::<String>()
+			.map(String::as_str)
+			.or_else(|| panic.downcast_ref::<&str>().copied())
+			.unwrap_or_default();
+		assert!(
+			message.contains("Failed to bind to socket"),
+			"unexpected panic message: {message}"
+		);
+	}
+
+	#[test]
+	#[cfg(feature = "tls")]
+	fn test_serve_tls() {
+		let (server_config, client_config) = tls_configs();
+
+		let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+		let addr = bound.local_addr();
+		let handle = bound.handle();
+
+		let server_thread =
+			std::thread::spawn(move || bound.serve_tls(server_config, || MockServer));
+
+		futures_lite::future::block_on(async {
+			let response = tls_request(addr, client_config, "/serve_tls").await;
 			assert!(response.contains("Hello /serve_tls"));
 		});
+
+		handle.shutdown();
+		server_thread.join().unwrap().unwrap();
+	}
+
+	#[test]
+	#[cfg(feature = "tls")]
+	fn test_try_serve_tls_addr_in_use() {
+		let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = listener.local_addr().unwrap();
+		let (server_config, _) = tls_configs();
+
+		let error = crate::server::try_serve_tls(addr, server_config, || MockServer)
+			.expect_err("try_serve_tls should fail when the address is already bound");
+		assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+	}
+
+	#[test]
+	#[cfg(feature = "tls")]
+	fn test_serve_tls_with_startup() {
+		use std::sync::{
+			Arc,
+			atomic::{AtomicBool, Ordering},
+		};
+
+		let (server_config, client_config) = tls_configs();
+
+		let bound = crate::server::lifecycle::bind("127.0.0.1:0").unwrap();
+		let addr = bound.local_addr();
+		let handle = bound.handle();
+
+		let started = Arc::new(AtomicBool::new(false));
+		let started_flag = started.clone();
+		let server_thread = std::thread::spawn(move || {
+			bound.serve_tls_with_startup(
+				server_config,
+				|| MockServer,
+				move |_server, _spawner, _shutdown| {
+					started_flag.store(true, Ordering::SeqCst);
+				},
+			)
+		});
+
+		futures_lite::future::block_on(async {
+			let response = tls_request(addr, client_config, "/serve_tls_startup").await;
+			assert!(response.contains("Hello /serve_tls_startup"));
+		});
+
+		assert!(started.load(Ordering::SeqCst));
+		handle.shutdown();
+		server_thread.join().unwrap().unwrap();
 	}
 }

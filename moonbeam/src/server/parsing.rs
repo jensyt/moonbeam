@@ -233,27 +233,27 @@ pub(super) fn get_important_headers(request: &Request) -> Result<ImportantHeader
 	let mut close = false;
 
 	for &Header { name, value } in request.headers.iter() {
-		if name.eq_ignore_ascii_case("content-length") {
-			let val = std::str::from_utf8(value)
-				.ok()
-				.and_then(|v| v.trim().parse::<usize>().ok())
-				.ok_or(HeaderError::ConflictingContentLength)?;
+		// Dispatch on length first; the three header names we care about have distinct lengths,
+		// so the common case avoids any byte comparison.
+		match name.len() {
+			14 if name.eq_ignore_ascii_case("content-length") => {
+				let val = std::str::from_utf8(value)
+					.ok()
+					.and_then(|v| v.trim().parse::<usize>().ok())
+					.ok_or(HeaderError::ConflictingContentLength)?;
 
-			if let Some(existing) = content_length {
-				if existing != val {
+				if content_length.is_some_and(|existing| existing != val) {
 					return Err(HeaderError::ConflictingContentLength);
 				}
-			} else {
 				content_length = Some(val);
 			}
-		} else if name.eq_ignore_ascii_case("transfer-encoding") {
-			has_transfer_encoding = true;
-		} else if name.eq_ignore_ascii_case("connection")
-			&& std::str::from_utf8(value)
-				.ok()
-				.is_some_and(|v| v.eq_ignore_ascii_case("close"))
-		{
-			close = true;
+			17 if name.eq_ignore_ascii_case("transfer-encoding") => {
+				has_transfer_encoding = true;
+			}
+			10 if name.eq_ignore_ascii_case("connection") => {
+				close |= value.eq_ignore_ascii_case(b"close");
+			}
+			_ => {}
 		}
 	}
 

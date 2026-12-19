@@ -1,5 +1,6 @@
 # Todo
 - Macros have different levels of support for including / reording parameters
+- Move dependencies to workspace
 
 # Done
 - ETags for assets

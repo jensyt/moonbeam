@@ -10,6 +10,7 @@ moonbeam-serde = { path = "../../moonbeam-serde" }
 serde = { version = "1.0", features = ["derive"] }
 piper = "0.2"
 futures-lite = "2.6"
+async-io = "2.6"
 
 [features]
 default = []
@@ -67,3 +68,14 @@ required-features = ["router"]
 [[test]]
 name = "name_shadowing"
 required-features = ["router"]
+
+[[test]]
+name = "lifecycle"
+
+[[test]]
+name = "startup_macros"
+required-features = ["router"]
+
+[[test]]
+name = "macro_visibility"
+required-features = ["macros"]

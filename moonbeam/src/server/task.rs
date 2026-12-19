@@ -26,13 +26,42 @@
 //!
 //! serve("127.0.0.1:8080", || MyServer);
 //! ```
-use std::{marker::PhantomPinned, pin::Pin, time::Duration};
-
-#[cfg(feature = "signals")]
 use crate::server::task_tracker::TaskTracker;
+use crate::tracing;
 use async_executor::LocalExecutor;
+use std::{future::Future, marker::PhantomPinned, pin::Pin, time::Duration};
 
-/// A handle for spawning tasks on an [`Executor`].
+/// How long graceful shutdown waits for tracked tasks to finish before giving up.
+pub(super) const DRAIN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The result of draining tasks spawned through a [`Spawner`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DrainOutcome {
+	/// All tracked tasks finished before the timeout.
+	Drained,
+	/// The drain timeout expired while tasks were still running.
+	TimedOut,
+	/// The force future resolved before the drain completed.
+	Forced,
+}
+
+impl DrainOutcome {
+	pub(super) fn log(self) {
+		match self {
+			DrainOutcome::Drained => {
+				tracing::debug!("Task drain finished");
+			}
+			DrainOutcome::TimedOut => {
+				tracing::warn!("Task drain timed out");
+			}
+			DrainOutcome::Forced => {
+				tracing::warn!("Task drain forced");
+			}
+		}
+	}
+}
+
+/// A handle for spawning tasks on an `Executor`.
 ///
 /// Spawners can be cheaply cloned and passed around. Tasks spawned via a `Spawner` are owned by the
 /// parent `Executor` and will be dropped when the executor is dropped.
@@ -50,27 +79,41 @@ impl<'exec> Spawner<'exec> {
 		// Callers of Executor::spawner are responsible for ensuring the executor outlives this
 		// spawner.
 		unsafe {
-			#[cfg(feature = "signals")]
-			let future = {
-				let guard = (*self.ex).tracker.track();
-				async move {
-					let _guard = guard;
-					future.await
-				}
+			let guard = (*self.ex).tracker.track();
+			let future = async move {
+				let _guard = guard;
+				future.await
 			};
 			(*self.ex).executor.spawn(future).detach();
 		}
 	}
 
-	#[allow(unused)]
-	pub(super) async fn wait_until_empty(self, timeout: Duration) {
-		// SAFETY:
-		// Callers of Executor::spawner are responsible for ensuring the executor outlives this
-		// spawner.
-		#[cfg(feature = "signals")]
-		unsafe {
-			(*self.ex).tracker.wait_until_empty(timeout).await
-		}
+	/// Waits for tracked tasks spawned through this spawner to finish.
+	///
+	/// Returns whether draining succeeded (`DrainOutcome::Drained`), the timeout elapsed
+	/// (`DrainOutcome::TimedOut`), or shutdown was forced (`DrainOutcome::Forced`).
+	pub(super) async fn drain(
+		self,
+		timeout: Duration,
+		force: impl Future<Output = ()>,
+	) -> DrainOutcome {
+		let drain = async {
+			// SAFETY:
+			// Callers of Executor::spawner are responsible for ensuring the executor outlives this
+			// spawner.
+			let drained = unsafe { (*self.ex).tracker.wait_until_empty(timeout).await };
+			if drained {
+				DrainOutcome::Drained
+			} else {
+				DrainOutcome::TimedOut
+			}
+		};
+		let forced = async {
+			force.await;
+			DrainOutcome::Forced
+		};
+
+		futures_lite::future::or(drain, forced).await
 	}
 }
 
@@ -80,7 +123,6 @@ impl<'exec> Spawner<'exec> {
 /// [`Spawner`].
 pub(super) struct Executor<'exec> {
 	executor: LocalExecutor<'exec>,
-	#[cfg(feature = "signals")]
 	tracker: TaskTracker,
 	_pin: PhantomPinned,
 }
@@ -119,7 +161,6 @@ impl<'exec> Default for Executor<'exec> {
 	fn default() -> Self {
 		Self {
 			executor: LocalExecutor::new(),
-			#[cfg(feature = "signals")]
 			tracker: TaskTracker::new(),
 			_pin: PhantomPinned,
 		}
@@ -248,5 +289,62 @@ pub mod testing {
 		let res = block_on(server.route(req, unsafe { executor.as_ref().spawner() }));
 		eval(res);
 		tick(Tick { ex: executor });
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::{
+		cell::Cell,
+		future,
+		pin::pin,
+		rc::Rc,
+		time::{Duration, Instant},
+	};
+
+	#[test]
+	fn drain_returns_drained_after_spawned_tasks_complete() {
+		let executor = pin!(Executor::new());
+		// SAFETY: executor outlives spawner in this scope.
+		let spawner = unsafe { executor.as_ref().spawner() };
+		let completed = Rc::new(Cell::new(false));
+		let completed_task = completed.clone();
+		spawner.spawn(async move {
+			completed_task.set(true);
+		});
+
+		let outcome = async_io::block_on(
+			executor.run(spawner.drain(Duration::from_millis(50), future::pending())),
+		);
+
+		assert_eq!(outcome, DrainOutcome::Drained);
+		assert!(completed.get());
+	}
+
+	#[test]
+	fn drain_times_out_when_task_never_completes() {
+		let executor = pin!(Executor::new());
+		// SAFETY: executor outlives spawner in this scope.
+		let spawner = unsafe { executor.as_ref().spawner() };
+		spawner.spawn(future::pending::<()>());
+
+		let start = Instant::now();
+		let outcome =
+			async_io::block_on(spawner.drain(Duration::from_millis(10), future::pending()));
+
+		assert_eq!(outcome, DrainOutcome::TimedOut);
+		assert!(start.elapsed() >= Duration::from_millis(5));
+	}
+
+	#[test]
+	fn drain_forced_returns_forced_before_timeout() {
+		let executor = pin!(Executor::new());
+		// SAFETY: executor outlives spawner in this scope.
+		let spawner = unsafe { executor.as_ref().spawner() };
+		spawner.spawn(future::pending::<()>());
+
+		let outcome = async_io::block_on(spawner.drain(Duration::from_millis(50), async {}));
+		assert_eq!(outcome, DrainOutcome::Forced);
 	}
 }

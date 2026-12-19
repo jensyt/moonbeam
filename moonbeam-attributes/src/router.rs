@@ -331,15 +331,20 @@ pub(super) fn router_impl(item: proc_macro::TokenStream) -> proc_macro::TokenStr
 						let mut path_segments = [""; 9];
 						let mut iter = path.split('/').filter(|s| !s.is_empty());
 						let mut len: usize = 0;
+						let mut exhausted = false;
 						while len < 8 {
-							if let Some(seg) = iter.next() {
-								path_segments_raw[len] = seg.percent_decode();
-								len += 1;
-							} else {
-								break;
+							match iter.next() {
+								Some(seg) => {
+									path_segments_raw[len] = seg.percent_decode();
+									len += 1;
+								}
+								None => {
+									exhausted = true;
+									break;
+								}
 							}
 						}
-						let has_overflow = iter.next().is_some();
+						let has_overflow = !exhausted && iter.next().is_some();
 						path_segments_raw[..len]
 							.iter()
 							.zip(&mut path_segments[..len])
