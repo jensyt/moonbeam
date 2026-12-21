@@ -5,6 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
-moonbeam = { path = "../../moonbeam", default-features = false, features = ["macros", "tls", "mt"] }
-rcgen = "0.14"
-rustls = "0.23"
+moonbeam = { workspace = true, features = ["macros", "tls", "mt"] }
+rcgen = { workspace = true }

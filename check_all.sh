@@ -76,8 +76,10 @@ done
 
 # 2. Check moonbeam-serde and moonbeam-forms
 print_header "Support Crates"
-run_logged "moonbeam-serde (clippy)" cargo clippy -p moonbeam-serde -- -D warnings
-run_logged "moonbeam-serde (test)" cargo test -p moonbeam-serde
+run_logged "moonbeam-serde (clippy, no default features)" cargo clippy -p moonbeam-serde --no-default-features -- -D warnings
+run_logged "moonbeam-serde (test, no default features)" cargo test -p moonbeam-serde --no-default-features --lib
+run_logged "moonbeam-serde (clippy, all features)" cargo clippy -p moonbeam-serde --all-features -- -D warnings
+run_logged "moonbeam-serde (test, all features)" cargo test -p moonbeam-serde --all-features
 run_logged "moonbeam-forms (clippy)" cargo clippy -p moonbeam-forms -- -D warnings
 run_logged "moonbeam-forms (test)" cargo test -p moonbeam-forms
 

@@ -434,7 +434,6 @@ name = "examples-sse"
 version = "0.1.0"
 dependencies = [
  "async-io",
- "futures-lite",
  "moonbeam",
  "moonbeam-serde",
  "serde",
@@ -446,7 +445,6 @@ version = "0.1.0"
 dependencies = [
  "moonbeam",
  "rcgen",
- "rustls",
 ]
 
 [[package]]

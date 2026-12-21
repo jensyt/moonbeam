@@ -6,7 +6,9 @@ use moonbeam::{Body, Request, Response};
 use serde::Serialize;
 use serde::de::Deserialize;
 
+#[cfg(feature = "forms")]
 mod forms;
+#[cfg(feature = "forms")]
 pub use forms::{File, Form};
 
 /// A wrapper for JSON request and response bodies.

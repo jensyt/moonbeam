@@ -10,13 +10,21 @@ repository.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+default = []
+forms = ["dep:moonbeam-forms", "dep:paste"]
+
 [dependencies]
-moonbeam = { path = "../moonbeam", version = "0.9", default-features = false }
-moonbeam-forms = { path = "../moonbeam-forms", version = "0.5" }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-paste = "1.0"
+moonbeam = { workspace = true }
+moonbeam-forms = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+paste = { version = "1.0", optional = true }
 
 [dev-dependencies]
-moonbeam = { path = "../moonbeam", version = "0.9", features = ["router"] }
-futures-lite = "2.6"
+moonbeam = { workspace = true, features = ["router"] }
+futures-lite = { workspace = true }

@@ -11,8 +11,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-moonbeam = { path = "../moonbeam", version = "0.9", default-features = false }
-httparse = "1.10"
+moonbeam = { workspace = true }
+httparse = { workspace = true }
 
 [dev-dependencies]
-moonbeam = { path = "../moonbeam", version = "0.9", features = ["router"] }
+moonbeam = { workspace = true, features = ["router"] }

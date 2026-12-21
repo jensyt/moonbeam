@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking**: Legacy `serve`, `serve_tls`, `serve_multi`, and `serve_multi_tls` now accept `impl ToSocketAddrs` instead of `impl AsyncToSocketAddrs`. They bind synchronously before the runtime or worker threads start and before the factory closure runs, so bind failures now panic earlier (still with `"Failed to bind to socket"`).
 - **Breaking**: `#[server]` generated wrappers now inherit the decorated function's visibility (previously always `pub(crate)`), and stateful wrappers expose their state as a `pub` tuple field consistent with `router!`.
 - `#[server]` now rejects unexpected attribute arguments with a compile error instead of ignoring them.
+- **Breaking**: `moonbeam-serde` now gates form and multipart support behind the `forms` feature.
 
 ## [0.9.2] - 2026-12-14
 

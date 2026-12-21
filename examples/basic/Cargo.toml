@@ -5,6 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-moonbeam = { path = "../../moonbeam", default-features = false, features = ["macros", "signals"] }
+moonbeam = { workspace = true, features = ["macros", "signals"] }
 blocking = "1.6"
-futures-lite = "2.6"
+futures-lite = { workspace = true }
