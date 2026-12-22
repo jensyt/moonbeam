@@ -1,12 +1,13 @@
 use moonbeam::server::{Shutdown, bind};
 use moonbeam::{Body, Response, Spawner, route, router};
+#[cfg(feature = "mt")]
+use std::sync::{
+	Arc,
+	atomic::{AtomicUsize, Ordering},
+};
 use std::{
 	cell::Cell,
 	io::{Read, Write},
-	sync::{
-		Arc,
-		atomic::{AtomicUsize, Ordering},
-	},
 	thread,
 	time::{Duration, Instant},
 };
