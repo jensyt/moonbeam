@@ -7,7 +7,7 @@ This crate provides a `Json<T>` wrapper that allows for easy, typed JSON extract
 ## Features
 
 - **Typed JSON Extraction**: Automatically parse request bodies into any type implementing `serde::Deserialize`.
-- **Typed Form & Multipart Extraction**: Extract URL-encoded or multipart form data into structured types.
+- **Typed Form & Multipart Extraction** (`forms` feature): Extract URL-encoded or multipart form data into structured types. Pulls in `moonbeam-forms`.
 - **Zero-Copy Deserialization**: Supports borrowing data (like `&str`, `&[u8]`, or `Cow<str>`) directly from the request buffer to minimize allocations for both JSON and Form extractors.
 - **File Uploads**: Native support for multipart file uploads with the `File` type.
 - **Easy Responses**: Implementations for `Into<Response>` allow you to return `Json(my_struct)` directly from your handlers.

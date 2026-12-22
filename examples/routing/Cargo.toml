@@ -5,6 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-moonbeam = { path = "../../moonbeam", default-features = false, features = ["router"] }
-moonbeam-serde = { path = "../../moonbeam-serde" }
-serde = { version = "1.0", features = ["derive"] }
+moonbeam = { workspace = true, features = ["router"] }
+moonbeam-serde = { workspace = true, features = ["forms"] }
+serde = { workspace = true }
