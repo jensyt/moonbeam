@@ -702,7 +702,7 @@ impl<'buf> de::Deserializer<'buf> for SimpleOptionDeserializer<'buf> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use moonbeam::Header;
+	use moonbeam::http::Header;
 	use serde::Deserialize;
 
 	#[derive(Debug, Deserialize, PartialEq)]

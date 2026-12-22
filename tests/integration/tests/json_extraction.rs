@@ -25,7 +25,7 @@ fn test_json_extraction_borrowed() {
 	let router = JsonRouter::new();
 
 	let body_content = r#"{"id": 42, "name": "Jens"}"#;
-	let headers = [moonbeam::Header {
+	let headers = [moonbeam::http::Header {
 		name: "Content-Type",
 		value: b"application/json",
 	}];

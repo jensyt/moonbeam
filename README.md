@@ -27,7 +27,7 @@ Before building with Moonbeam, it's essential to understand its execution model:
 - **Zero-cost extractions**: Efficient parsing of Cookies, Query Parameters, and Bodies.
 - **Panic handling**: Optional `catchpanic` feature safely catches panics and returns a 500 error.
 - **Response compression**: On-the-fly `compress` support (Gzip, Brotli, Zlib).
-- **Graceful shutdown**: Intercepts `signals` for clean exit.
+- **Graceful shutdown**: Tracks and drains spawned tasks on shutdown. When `signals` is enabled, intercepts SIGINT/SIGTERM (first signal triggers graceful shutdown, second forces exit during drain). Also exposes a `Shutdown` token, startup hooks through `BoundServer::serve*_with_startup`, and a `BoundServer`/`ServerHandle` lifecycle API for programmatic shutdown and background tasks.
 - **TLS support**: Secure your server with `rustls` (behind the `tls` feature).
 - **Ergonomic SSE**: Server-Sent Events (SSE) for real-time updates.
 
@@ -91,8 +91,8 @@ Moonbeam is configurable via Cargo features. Most users will want the `default` 
 - `tracing`: Instruments the core server loop with `tracing` spans and events.
 - `compress`: Enables automatic response compression. (Depends on `flate2` and `brotli`).
 - `router`: Enables the routing macros (`#[route]`, `#[middleware]`, and `router!`).
-- `mt`: Exposes `serve_multi` to run multiple independent server isolates across available CPU cores.
-- `tls`: Enables HTTPS support via `rustls`. Exposes `serve_tls`, `serve_multi_tls`, and `TlsConfig`.
+- `mt`: Exposes `serve_multi`, `try_serve_multi`, `BoundServer::serve_multi*`, and `ThreadCount` to run multiple independent server isolates across available CPU cores.
+- `tls`: Enables HTTPS support via `rustls`. Exposes `serve_tls`, `try_serve_tls`, `BoundServer::serve_tls*`, and `TlsConfig`; the `serve_multi_tls`/`try_serve_multi_tls`/`BoundServer::serve_multi_tls*` entry points additionally require `mt`.
 
 ## Configuration
 
@@ -101,6 +101,11 @@ Moonbeam honors the following environment variables:
 - `MOONBEAM_MAX_BODY_SIZE`: Maximum size (in Kilobytes) of an incoming HTTP request body. Defaults to `1024` (1MB). Exceeding this returns a `413 Content Too Large`.
 
 ## Examples
+
+The serving entry points and their supporting types — `bind`, `BoundServer`, `ServerHandle`,
+`Shutdown`, `serve`, `try_serve`, and the `tls`/`mt` variants `serve_tls`, `serve_multi`,
+`serve_multi_tls`, `ThreadCount`, and `TlsConfig` — live in `moonbeam::server`. `moonbeam::serve`
+is also re-exported at the crate root for convenience.
 
 ### Stateless Server
 
@@ -217,7 +222,8 @@ fn main() {
 Use the `mt` feature flag to scale across multiple CPU cores.
 
 ```rust,no_run
-use moonbeam::{Request, Response, ThreadCount, Body, Spawner, server, serve_multi};
+use moonbeam::server::{ThreadCount, serve_multi};
+use moonbeam::{Request, Response, Body, Spawner, server};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct WorkerState {
@@ -250,7 +256,8 @@ fn main() {
 Secure your server using the `tls` feature.
 
 ```rust,no_run
-use moonbeam::{Body, Request, Response, Spawner, server, TlsConfig, serve_tls};
+use moonbeam::server::{TlsConfig, serve_tls};
+use moonbeam::{Body, Request, Response, Spawner, server};
 
 #[server(HelloWorld)]
 async fn serve(_request: Request, _spawner: Spawner) -> Response {
@@ -268,12 +275,123 @@ fn main() {
 }
 ```
 
+### Background Tasks, Startup Hooks, and Lifecycle Control
+
+Use the `BoundServer::serve_with_startup` methods to launch background work once per server
+instance before the first request. The startup hook is a closure or bare function taking
+`&Server`, a `Spawner` for the server's executor, and a clone of its `Shutdown` token. It runs
+synchronously and can spawn async tasks with the spawner. Background tasks should observe the
+`Shutdown` token so graceful shutdown is prompt. Tasks that never observe the token or finish
+hold the drain open for the full drain timeout (60 seconds).
+
+```rust,no_run
+use moonbeam::server::{Shutdown, bind};
+use moonbeam::{Body, Request, Response, Spawner, server};
+use std::{cell::Cell, thread, time::Duration};
+
+struct AppState {
+    ticks: Cell<u64>,
+}
+
+#[server(BackgroundServer)]
+async fn handle(_req: Request, _spawner: Spawner, state: &AppState) -> Response {
+    Response::ok().with_body(format!("ticks={}", state.ticks.get()), Body::TEXT)
+}
+
+fn start_background_work<'exec>(
+    server: &'exec BackgroundServer,
+    spawner: Spawner<'exec>,
+    shutdown: Shutdown,
+) {
+    spawner.spawn(async move {
+        loop {
+            let do_tick = async {
+                blocking::unblock(|| thread::sleep(Duration::from_millis(500))).await;
+                true
+            };
+            let stop = async {
+                shutdown.wait().await;
+                false
+            };
+            if !futures_lite::future::or(do_tick, stop).await {
+                break;
+            }
+            server.0.ticks.set(server.0.ticks.get() + 1);
+        }
+    });
+}
+
+fn main() {
+    let bound = bind("127.0.0.1:8080").expect("Failed to bind to socket");
+    bound
+        .serve_with_startup(
+            || BackgroundServer(AppState { ticks: Cell::new(0) }),
+            start_background_work,
+        )
+        .expect("Server error");
+}
+```
+
+A closure can capture shared state or adapt an existing function:
+
+```rust,ignore
+bound.serve_with_startup(
+    || ApiRouter::new(AppState::new()),
+    |router: &ApiRouter, spawner: Spawner<'_>, shutdown: Shutdown| {
+        background_task(&router.0, spawner, shutdown);
+    },
+);
+```
+
+The `BoundServer::serve_multi_with_startup` and `BoundServer::serve_multi_tls_with_startup` variants
+(each requiring the corresponding `mt` / `mt` + `tls` features) run the hook **once per worker
+thread**, after that worker's factory call and before it accepts connections. Each
+invocation receives that worker's local server instance, local `Spawner`, and a clone of the
+shared `Shutdown` token. The hook is cloned per worker and must be `Send + Clone`; worker state
+remains local and need not be `Send`.
+
+When the `signals` feature is enabled (as in `examples/basic`), Ctrl+C triggers the same graceful
+shutdown path; press it a second time to force exit during drain.
+
+For programmatic control and port-0 binding, use `bind`:
+
+```rust,no_run
+use moonbeam::server::bind;
+use moonbeam::{Response, Server, Request, Spawner};
+
+struct Hello;
+
+impl Server for Hello {
+    async fn route<'exec: 'req, 'req>(
+        &'exec self,
+        _req: Request<'req, 'req>,
+        _spawner: Spawner<'exec>,
+    ) -> Response<'req> {
+        Response::ok()
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    let bound = bind("127.0.0.1:0")?;
+    let addr = bound.local_addr();
+    let handle = bound.handle();
+    println!("listening on {addr}");
+
+    let server = std::thread::spawn(move || bound.serve(|| Hello));
+    // ... make requests to addr, then trigger graceful shutdown from any thread:
+    handle.shutdown();
+    server.join().unwrap()?;
+    Ok(())
+}
+```
+
 ### Native Async Streaming (SSE)
 
 Moonbeam supports native `AsyncRead` response bodies, completely bypassing the background thread pool and allowing highly efficient real-time streaming, like Server-Sent Events (SSE). It includes several helpers to make this easy, like `Response::new_from_sse_fn`.
 
 ```rust,no_run
-use moonbeam::{server, serve, Response, Request, Spawner, SseEvent};
+use moonbeam::http::sse::SseEvent;
+use moonbeam::{server, serve, Response, Request, Spawner};
 
 #[server(AsyncStreamServer)]
 async fn handler(_request: Request, _spawner: Spawner) -> Response {

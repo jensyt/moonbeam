@@ -46,6 +46,9 @@ struct ServerArgs {
 impl Parse for ServerArgs {
 	fn parse(input: ParseStream) -> syn::Result<Self> {
 		let name: Ident = input.parse()?;
+		if !input.is_empty() {
+			return Err(input.error("unexpected attribute arguments"));
+		}
 		Ok(ServerArgs { name })
 	}
 }
@@ -59,6 +62,19 @@ impl Parse for ServerArgs {
 /// # Arguments
 ///
 /// * `name` - The identifier for the generated server struct.
+///
+/// # Generated Code
+///
+/// The generated struct inherits the visibility of the decorated function. Stateless servers
+/// generate a unit struct; stateful servers generate a tuple struct whose state field is `pub`,
+/// so it can be constructed as `ServerName(state)` from outside the module defining the
+/// wrapper.
+///
+/// Because that field is public, the state type must be at least as visible as the generated
+/// wrapper for external construction. If a `pub` handler takes a private state type, rustc's
+/// `private_interfaces` lint applies to the generated public field, just as it does to the
+/// handler function itself. Annotate the handler with `#[allow(private_interfaces)]` to suppress
+/// both warnings, or make the state type visible wherever the wrapper is used.
 ///
 /// # Supported Signatures
 ///
@@ -106,6 +122,7 @@ pub fn server(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let args = parse_macro_input!(attr as ServerArgs);
 	let mut input_fn = parse_macro_input!(item as ItemFn);
 
+	let visibility = input_fn.vis.clone();
 	let wrapper_name = args.name;
 	let sig = &mut input_fn.sig;
 
@@ -208,13 +225,19 @@ pub fn server(attr: TokenStream, item: TokenStream) -> TokenStream {
 		// State type
 		let elem = &ref_type.elem;
 
+		// Stateful wrappers expose their state type as a `pub` tuple field. If the decorated
+		// handler's state type is less visible than the handler itself, rustc would emit a
+		// second `private_interfaces` warning on this generated field in addition to the one on
+		// the user's handler signature. Suppress the generated field's warning so users only see
+		// and handle the warning on their own code.
 		quote! {
+			#[allow(private_interfaces)]
 			#[repr(transparent)]
-			pub(crate) struct #wrapper_name(#elem);
+			#visibility struct #wrapper_name(pub #elem);
 		}
 	} else {
 		quote! {
-			pub(crate) struct #wrapper_name;
+			#visibility struct #wrapper_name;
 		}
 	};
 
@@ -624,4 +647,30 @@ pub fn middleware(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn from_request(attr: TokenStream, item: TokenStream) -> TokenStream {
 	from_request::from_request_impl(attr, item)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::ServerArgs;
+
+	#[test]
+	fn parse_accepts_single_ident() {
+		match syn::parse_str::<ServerArgs>("MyServer") {
+			Ok(args) => assert_eq!(args.name, "MyServer"),
+			Err(err) => panic!("expected valid arguments, got: {err}"),
+		}
+	}
+
+	#[test]
+	fn parse_rejects_extra_arguments() {
+		match syn::parse_str::<ServerArgs>("MyServer, extra") {
+			Ok(_) => panic!("expected unexpected attribute arguments error"),
+			Err(err) => assert_eq!(err.to_string(), "unexpected attribute arguments"),
+		}
+	}
+
+	#[test]
+	fn parse_rejects_empty_arguments() {
+		assert!(syn::parse_str::<ServerArgs>("").is_err());
+	}
 }

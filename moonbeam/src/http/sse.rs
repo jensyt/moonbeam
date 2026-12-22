@@ -6,7 +6,7 @@
 //! # Examples
 //!
 //! ```
-//! use moonbeam::SseEvent;
+//! use moonbeam::http::sse::SseEvent;
 //!
 //! let event = SseEvent::new()
 //!     .with_event("message")

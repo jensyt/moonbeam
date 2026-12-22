@@ -6,18 +6,50 @@
 //! by a `LocalExecutor` on the main thread. This allows for simple state management
 //! without the need for `Send`/`Sync` or `Arc`/`Mutex`.
 //!
-//! ## Submodules
+//! ## Public Surface
 //!
-//! - `st`: Single-threaded server implementation using `serve`.
-//! - `mt`: Multi-threaded server implementation using `serve_multi` (requires `mt` feature).
-//! - `task`: Task management and spawning.
+//! This module is the canonical home for everything about running a server:
 //!
-//! ## Core Trait: `Server`
+//! - The [`Server`] trait, the primary interface for handling requests. It is typically
+//!   implemented using the `#[server]` or `router!` macros. For ease of use without macros, there
+//!   are also helpers ([`AsyncFnServer`] and [`StatelessAsyncFnServer`]) that allow you to define
+//!   request handlers using simple async functions.
+//! - The serving entry points: [`bind`] binds synchronously and returns a [`BoundServer`] that owns
+//!   the listener and knows its actual local address (useful for port `0`); [`BoundServer`] exposes
+//!   `serve*` and `serve*_with_startup` methods; [`ServerHandle`] is a cheap, cloneable,
+//!   `Send + Sync` external control handle returned by [`BoundServer::handle`]; [`try_serve`] and
+//!   the legacy [`serve`], `serve_tls`, `serve_multi`, and `serve_multi_tls` wrappers combine
+//!   binding and serving.
+//! - Supporting types: [`Shutdown`] is the shared cooperative shutdown token; `ThreadCount` (with
+//!   `mt`) configures worker threads; `TlsConfig` (with `tls`) configures TLS.
+//! - [`task`]: Task management and spawning via [`Spawner`], plus the testing harness. Tracked
+//!   tasks spawned through a spawner drain on shutdown.
 //!
-//! The [`Server`] trait is the primary interface for handling requests. It is typically
-//! implemented using the `#[server]` or `router!` macros. For ease of use without macros, there are
-//! also helpers ([`AsyncFnServer`] and [`StatelessAsyncFnServer`]) that allow you to define request
-//! handlers using simple async functions.
+//! Shutdown is cooperative and shared through [`Shutdown`]. Triggering shutdown through
+//! [`ServerHandle::shutdown`], [`Shutdown::trigger`], or the first OS signal (with `signals`) stops
+//! the accept loop, closes the listener, wakes [`Shutdown`] waiters, and then drains tracked tasks
+//! spawned through a [`Spawner`]. Startup hooks (`BoundServer::serve*_with_startup`) receive `&Server`,
+//! a [`Spawner`], and a clone of the [`Shutdown`] token; multi-threaded variants run the hook once
+//! per worker thread with that worker's local instance and spawner.
+//!
+//! ### Legacy entry points
+//!
+//! The free functions [`serve`], `serve_tls`, `serve_multi`, and `serve_multi_tls` are thin
+//! wrappers over [`bind`] and the matching [`BoundServer`] `serve*` method. They accept any
+//! `impl std::net::ToSocketAddrs`, bind synchronously **before** constructing the runtime,
+//! spawning worker threads, or calling the server factory, and still panic with
+//! `"Failed to bind to socket"` if binding fails. Unlike [`BoundServer`]'s `serve*` methods and
+//! [`try_serve`], accept errors are logged and not returned. Prefer [`bind`] or [`try_serve`] when
+//! you need the bound address, programmatic shutdown, startup hooks, or fallible error handling.
+//!
+//! ### Feature gates
+//!
+//! Serving entry points follow their transport/worker requirements: `serve_tls`, `try_serve_tls`,
+//! and `BoundServer::serve_tls*` require `tls`; `serve_multi`, `try_serve_multi`, and
+//! `BoundServer::serve_multi*` require `mt`; `serve_multi_tls`, `try_serve_multi_tls`, and
+//! `BoundServer::serve_multi_tls*` require `mt` + `tls`. The core API ([`bind`], [`BoundServer`],
+//! [`ServerHandle`], [`Shutdown`], [`serve`], [`try_serve`], `BoundServer::serve`, and
+//! `BoundServer::serve_with_startup`) is available in all feature combinations.
 
 use crate::http::{Body, Request, Response, canonical_reason};
 use crate::tracing::{self, Instrument};
@@ -28,13 +60,15 @@ use httpdate::fmt_http_date;
 use parsing::{HeaderError, get_important_headers, parse_http_request, scan_for_header_end};
 #[cfg(feature = "catchpanic")]
 use std::panic::AssertUnwindSafe;
+#[cfg(feature = "tracing")]
+use std::time::Instant;
 use std::{
 	borrow::Cow,
 	io::{Error, ErrorKind, Read, Write},
 	mem::MaybeUninit,
 	pin::Pin,
 	sync::OnceLock,
-	time::{Duration, Instant, SystemTime},
+	time::{Duration, SystemTime},
 };
 use task::Spawner;
 
@@ -45,21 +79,45 @@ static REQUEST_ID_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 #[cfg(feature = "compress")]
 mod compress;
 mod helpers;
+mod lifecycle;
 #[cfg(feature = "mt")]
-#[cfg_attr(docsrs, doc(cfg(feature = "mt")))]
-pub mod mt;
+mod mt;
 mod parsing;
-mod signal_gate;
-pub mod st;
+mod shutdown;
+mod signals;
+mod st;
 pub mod task;
-#[cfg(feature = "signals")]
-#[cfg_attr(docsrs, doc(cfg(feature = "signals")))]
 mod task_tracker;
 #[cfg(feature = "tls")]
-#[cfg_attr(docsrs, doc(cfg(feature = "tls")))]
-pub mod tls;
+mod tls;
 
 pub use helpers::{AsyncFnServer, LifetimeDummy, StatelessAsyncFnServer};
+#[cfg(feature = "mt")]
+#[cfg_attr(docsrs, doc(cfg(feature = "mt")))]
+pub use lifecycle::serve_multi;
+#[cfg(all(feature = "mt", feature = "tls"))]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "mt", feature = "tls"))))]
+pub use lifecycle::serve_multi_tls;
+#[cfg(feature = "tls")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tls")))]
+pub use lifecycle::serve_tls;
+#[cfg(feature = "mt")]
+#[cfg_attr(docsrs, doc(cfg(feature = "mt")))]
+pub use lifecycle::try_serve_multi;
+#[cfg(all(feature = "mt", feature = "tls"))]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "mt", feature = "tls"))))]
+pub use lifecycle::try_serve_multi_tls;
+#[cfg(feature = "tls")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tls")))]
+pub use lifecycle::try_serve_tls;
+pub use lifecycle::{BoundServer, ServerHandle, bind, serve, try_serve};
+#[cfg(feature = "mt")]
+#[cfg_attr(docsrs, doc(cfg(feature = "mt")))]
+pub use mt::ThreadCount;
+pub use shutdown::Shutdown;
+#[cfg(feature = "tls")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tls")))]
+pub use tls::TlsConfig;
 
 /// Returns the maximum allowed size for an HTTP request body in bytes.
 ///
@@ -186,27 +244,8 @@ async fn handle_socket<'server: 'exec, 'exec, R: Server, S>(
 
 			let (contentlength, close) = match get_important_headers(&req) {
 				Ok(h) => (h.content_length, h.close),
-				Err(HeaderError::ConflictingContentLength)
-				| Err(HeaderError::ConflictingTransferEncoding) => {
-					tracing::debug!(
-						"Rejected request due to conflicting Content-Length / Transfer-Encoding"
-					);
-					write_error_response(
-						&mut socket,
-						Response::bad_request().with_header("Connection", "close"),
-						respbuf,
-					)
-					.await;
-					return;
-				}
-				Err(HeaderError::UnsupportedTransferEncoding) => {
-					tracing::debug!("Rejected request with unsupported Transfer-Encoding");
-					write_error_response(
-						&mut socket,
-						Response::new_with_code(411).with_header("Connection", "close"),
-						respbuf,
-					)
-					.await;
+				Err(error) => {
+					write_header_error(&mut socket, error, respbuf).await;
 					return;
 				}
 			};
@@ -222,6 +261,7 @@ async fn handle_socket<'server: 'exec, 'exec, R: Server, S>(
 				body,
 				total - offset,
 				contentlength,
+				#[cfg(feature = "tracing")]
 				Instant::now(),
 			)
 			.instrument(tracing::info_span!(
@@ -281,7 +321,7 @@ async fn process_request<'buf, 'server: 'exec, 'exec, R: Server, S>(
 	body: &'buf mut [u8],
 	valid_body_len: usize,
 	contentlength: usize,
-	_start_time: Instant,
+	#[cfg(feature = "tracing")] _start_time: Instant,
 ) -> Result<(), ()>
 where
 	S: AsyncRead + AsyncWrite + Unpin,
@@ -452,6 +492,26 @@ where
 			}
 		}
 	}
+}
+
+#[cold]
+async fn write_header_error<S>(socket: &mut S, error: HeaderError, respbuf: &mut [u8])
+where
+	S: AsyncRead + AsyncWrite + Unpin,
+{
+	let response = match error {
+		HeaderError::ConflictingContentLength | HeaderError::ConflictingTransferEncoding => {
+			tracing::debug!(
+				"Rejected request due to conflicting Content-Length / Transfer-Encoding"
+			);
+			Response::bad_request().with_header("Connection", "close")
+		}
+		HeaderError::UnsupportedTransferEncoding => {
+			tracing::debug!("Rejected request with unsupported Transfer-Encoding");
+			Response::new_with_code(411).with_header("Connection", "close")
+		}
+	};
+	write_error_response(socket, response, respbuf).await;
 }
 
 async fn read_body_with_timeout<S>(

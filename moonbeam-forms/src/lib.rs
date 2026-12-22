@@ -309,7 +309,7 @@ fn find_next_boundary(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use moonbeam::Header;
+	use moonbeam::http::Header;
 
 	#[test]
 	fn test_get_urlencoded_form() {

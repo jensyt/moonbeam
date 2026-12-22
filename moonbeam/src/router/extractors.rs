@@ -25,7 +25,7 @@ impl<'buf, State> FromRequest<'_, 'buf, '_, State> for Cookies<'buf> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::Header;
+	use crate::http::Header;
 
 	#[test]
 	fn test_params_from_request() {

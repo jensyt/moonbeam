@@ -17,7 +17,8 @@
 use async_stream::{AsyncStreamFn, AsyncStreamWriter};
 use cookies::Cookies;
 use futures_lite::AsyncRead;
-use httparse::{Header, Request as RawRequest};
+pub use httparse::Header;
+use httparse::Request as RawRequest;
 use params::Params;
 use path::PathIterator;
 use std::{
@@ -264,7 +265,8 @@ impl<'a> Response<'a> {
 	/// # Example
 	///
 	/// ```
-	/// use moonbeam::{Response, SseEvent};
+	/// use moonbeam::http::sse::SseEvent;
+	/// use moonbeam::Response;
 	///
 	/// let response = Response::new_from_sse_fn(async |mut writer| {
 	///     writer.write_string(

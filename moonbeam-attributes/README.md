@@ -12,7 +12,7 @@ The `#[server]` attribute macro converts a function into a struct that implement
 
 #### Arguments
 
-* `name`: The name of the struct to generate.
+* `name`: The name of the struct to generate. The struct inherits the visibility of the decorated function, and stateful wrappers expose their state as a public tuple field.
 
 #### Function Signature
 

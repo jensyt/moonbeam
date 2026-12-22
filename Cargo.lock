@@ -408,6 +408,8 @@ dependencies = [
 name = "examples-basic"
 version = "0.1.0"
 dependencies = [
+ "blocking",
+ "futures-lite",
  "moonbeam",
 ]
 
@@ -664,6 +666,7 @@ dependencies = [
  "async-signal",
  "blocking",
  "brotli",
+ "event-listener",
  "flate2",
  "flume",
  "futures-lite",
@@ -1120,6 +1123,7 @@ dependencies = [
 name = "tests-integration"
 version = "0.1.0"
 dependencies = [
+ "async-io",
  "futures-lite",
  "moonbeam",
  "moonbeam-serde",

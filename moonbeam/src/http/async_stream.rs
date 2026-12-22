@@ -7,7 +7,8 @@
 //! # Example
 //!
 //! ```
-//! use moonbeam::{server, AsyncStreamWriter, Body, Response, Request, Spawner};
+//! use moonbeam::http::async_stream::AsyncStreamWriter;
+//! use moonbeam::{server, Body, Response, Request, Spawner};
 //!
 //! #[server(AsyncStreamServer)]
 //! async fn handler(_request: Request, _spawner: Spawner) -> Response {
@@ -108,7 +109,8 @@ where
 /// # Example
 ///
 /// ```
-/// use moonbeam::{server, AsyncStreamWriter, Body, Response, Request, Spawner};
+/// use moonbeam::http::async_stream::AsyncStreamWriter;
+/// use moonbeam::{server, Body, Response, Request, Spawner};
 ///
 /// #[server(AsyncStreamServer)]
 /// async fn handler(_request: Request, _spawner: Spawner) -> Response {

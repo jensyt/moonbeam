@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Lifecycle API: `bind`, `BoundServer`, `ServerHandle`, and `try_serve`, plus feature-gated `try_serve_tls` (`tls`), `try_serve_multi` (`mt`), and `try_serve_multi_tls` (`mt` and `tls`). `bind` returns a `BoundServer` with a known bound address for port `0` and a `ServerHandle` for programmatic graceful shutdown from another thread. `bind` and `try_serve*` return `io::Result` errors instead of panicking on bind failure, and `BoundServer::serve*` returns accept-loop errors as `io::Error`.
+- `Shutdown` cooperative shutdown token. `Shutdown::trigger()` triggers graceful shutdown, including from startup hooks or background tasks holding only a token. `BoundServer::serve_with_startup`, `BoundServer::serve_multi_with_startup` (requires `mt`), `BoundServer::serve_tls_with_startup` (requires `tls`), and `BoundServer::serve_multi_tls_with_startup` (requires `mt` and `tls`) accept a startup closure or bare function receiving `&Server`, a `Spawner`, and a `Shutdown` token; multi-threaded variants run the hook once per worker thread with that worker's local instance and spawner.
+- Basic background-task example (`examples/basic/src/bin/background.rs`) using startup hooks, `Shutdown`, and `blocking::unblock`, with the `signals` feature enabled in the example crate.
+
+### Changed
+- **Breaking**: Reorganized the public module tree. The crate root is now a curated facade: it re-exports only the handler vocabulary (`Body`, `Request`, `Response`, `Server`, `Spawner`), the procedural macros, and `moonbeam::serve`. All other functions and types previously exported at the root level now live in `moonbeam::http::...` and `moonbeam::server`.
+- Task tracking and graceful drain are now unconditional (no longer gated on `signals`). The `signals` feature now gates only OS signal handling and the second-signal force-exit override; handle-triggered shutdown drains in `--no-default-features` builds.
+- **Breaking**: Legacy `serve`, `serve_tls`, `serve_multi`, and `serve_multi_tls` now accept `impl ToSocketAddrs` instead of `impl AsyncToSocketAddrs`. They bind synchronously before the runtime or worker threads start and before the factory closure runs, so bind failures now panic earlier (still with `"Failed to bind to socket"`).
+- **Breaking**: `#[server]` generated wrappers now inherit the decorated function's visibility (previously always `pub(crate)`), and stateful wrappers expose their state as a `pub` tuple field consistent with `router!`.
+- `#[server]` now rejects unexpected attribute arguments with a compile error instead of ignoring them.
+
 ## [0.9.2] - 2026-12-14
 
 ### Fixed

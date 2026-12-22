@@ -9,13 +9,13 @@ use std::marker::PhantomData;
 ///
 /// To implement [`Server`], `H` must have the following signature:
 /// ```ignore
-/// async fn(Request, Spawner) -> Response
+/// async fn(Request, Spawner, LifetimeDummy) -> Response
 /// ```
 ///
 /// # Example
 /// ```
 /// use moonbeam::{Request, Response, Spawner};
-/// use moonbeam::server::LifetimeDummy;
+/// use moonbeam::server::{LifetimeDummy, StatelessAsyncFnServer};
 ///
 /// async fn handle<'exec, 'req>(
 ///     request: Request<'req, 'req>,
@@ -27,6 +27,10 @@ use std::marker::PhantomData;
 ///     Response::new_from_sse_fn(async move |writer| {
 ///         writer.write(&request.path);
 ///     })
+/// }
+///
+/// fn serve() {
+///     moonbeam::serve("127.0.0.1:0", || StatelessAsyncFnServer::new(handle))
 /// }
 /// ```
 ///
@@ -62,13 +66,13 @@ where
 ///
 /// To implement [`Server`], `H` must have the following signature:
 /// ```ignore
-/// async fn(Request, Spawner, &State) -> Response
+/// async fn(Request, Spawner, &State, LifetimeDummy) -> Response
 /// ```
 ///
 /// # Example
 /// ```
 /// use moonbeam::{Request, Response, Spawner};
-/// use moonbeam::server::LifetimeDummy;
+/// use moonbeam::server::{LifetimeDummy, AsyncFnServer};
 ///
 /// struct State(&'static str);
 ///
@@ -83,6 +87,10 @@ where
 ///     Response::new_from_sse_fn(async move |writer| {
 ///         writer.write_string(format!("{} - {}", request.path, state.0));
 ///     })
+/// }
+///
+/// fn serve() {
+///     moonbeam::serve("127.0.0.1:0", || AsyncFnServer::new(handle, State("hello")))
 /// }
 /// ```
 ///

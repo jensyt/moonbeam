@@ -1,4 +1,5 @@
-use moonbeam::{Body, Request, Response, Spawner, ThreadCount, serve_multi, server};
+use moonbeam::server::{ThreadCount, serve_multi};
+use moonbeam::{Body, Request, Response, Spawner, server};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct State {
