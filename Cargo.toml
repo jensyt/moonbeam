@@ -27,10 +27,10 @@ rust-version = "1.88.0"
 
 [workspace.dependencies]
 # Internal crates
-moonbeam = { path = "moonbeam", version = "0.9", default-features = false }
-moonbeam-attributes = { path = "moonbeam-attributes", version = "0.6" }
-moonbeam-forms = { path = "moonbeam-forms", version = "0.5" }
-moonbeam-serde = { path = "moonbeam-serde", version = "0.5", default-features = false }
+moonbeam = { path = "moonbeam", version = "0.10", default-features = false }
+moonbeam-attributes = { path = "moonbeam-attributes", version = "0.7" }
+moonbeam-forms = { path = "moonbeam-forms", version = "0.6" }
+moonbeam-serde = { path = "moonbeam-serde", version = "0.6", default-features = false }
 
 # Shared external dependencies
 httparse = "1.10"

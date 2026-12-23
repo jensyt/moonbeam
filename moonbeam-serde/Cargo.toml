@@ -1,6 +1,6 @@
 [package]
 name = "moonbeam-serde"
-version = "0.5.2"
+version = "0.6.0"
 description = "Serde support for Moonbeam"
 edition.workspace = true
 authors.workspace = true

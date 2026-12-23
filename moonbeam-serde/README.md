@@ -19,9 +19,16 @@ Add `moonbeam-serde` and `serde` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-moonbeam = "0.9"
-moonbeam-serde = "0.5"
+moonbeam = "0.10"
+moonbeam-serde = "0.6"
 serde = { version = "1.0", features = ["derive"] }
+```
+
+To use the `Form` and `File` extractors for URL-encoded and multipart data, enable the `forms`
+feature:
+
+```toml
+moonbeam-serde = { version = "0.6", features = ["forms"] }
 ```
 
 ### Example: Zero-Copy Extraction
