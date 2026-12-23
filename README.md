@@ -76,7 +76,7 @@ Add `moonbeam` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-moonbeam = "0.9"
+moonbeam = "0.10"
 ```
 
 ## Feature Flags
@@ -158,7 +158,7 @@ more boilerplate. Make sure to update `Cargo.toml` to disable default features:
 
 ```toml
 [dependencies]
-moonbeam = { version = "0.7", default-features = false }
+moonbeam = { version = "0.10", default-features = false }
 ```
 
 ```rust,no_run

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
 ### Added
 - Lifecycle API: `bind`, `BoundServer`, `ServerHandle`, and `try_serve`, plus feature-gated `try_serve_tls` (`tls`), `try_serve_multi` (`mt`), and `try_serve_multi_tls` (`mt` and `tls`). `bind` returns a `BoundServer` with a known bound address for port `0` and a `ServerHandle` for programmatic graceful shutdown from another thread. `bind` and `try_serve*` return `io::Result` errors instead of panicking on bind failure, and `BoundServer::serve*` returns accept-loop errors as `io::Error`.
 - `Shutdown` cooperative shutdown token. `Shutdown::trigger()` triggers graceful shutdown, including from startup hooks or background tasks holding only a token. `BoundServer::serve_with_startup`, `BoundServer::serve_multi_with_startup` (requires `mt`), `BoundServer::serve_tls_with_startup` (requires `tls`), and `BoundServer::serve_multi_tls_with_startup` (requires `mt` and `tls`) accept a startup closure or bare function receiving `&Server`, a `Spawner`, and a `Shutdown` token; multi-threaded variants run the hook once per worker thread with that worker's local instance and spawner.
