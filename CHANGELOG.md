@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `assets::AssetPath`, a validated raw-URL-path handle that decodes and validates path segments once. Callers can inspect `AssetPath::as_path()` and then serve with `AssetPath::get_asset(...)` without decoding again; `assets::get_asset` remains as the decode-and-serve convenience wrapper.
+
 ### Changed
 - **BREAKING**: `PathIterator` / `Request::url()` now yields decoded path segments without the leading `/` delimiter and preserves empty segments from repeated or trailing separators (for example, `"/path//to/"` yields `"path"`, `""`, `"to"`, `""`). The structural delimiter is stripped before percent-decoding, so an encoded slash (`%2F`) remains part of the segment value.
 - **BREAKING**: `assets::get_asset` now treats its `path` argument as a raw URL path and percent-decodes each segment individually, rejecting traversal segments, encoded separators, and NUL bytes before resolving files under the asset root. Callers should pass raw request paths or rest-parameter values without pre-decoding them.
