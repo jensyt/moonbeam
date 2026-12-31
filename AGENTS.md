@@ -28,7 +28,7 @@
     - `src/server/compress.rs`: Compression middleware.
     - `src/router/`: Routing logic and `PathParams` extraction.
     - `src/http/`: `Request`, `Response`, `Body`, `Cookies`, `Params` (query strings), and `PathIterator`.
-    - `src/assets.rs`: Static file serving with ETag (SHA-based) and MIME detection.
+    - `src/assets.rs`: Static file serving with validated `AssetPath` decoding, ETag, and MIME detection.
 - **`moonbeam-attributes/`**: Procedural macros (`router!`, `#[server]`, `#[route]`, `#[middleware]`).
 - **`moonbeam-forms/`**: Crate providing `Form` and `Multipart` extractors for HTML form data. Supports percent-decoded `Cow<str>` values.
 - **`moonbeam-serde/`**: Crate providing `Json<T>` and `Form<T>` extractors.
@@ -58,7 +58,7 @@ Handlers are async functions. The `#[route]` macro allows them to automatically 
 - `Request`: The raw request object.
 - `Spawner`: Allows spawning asynchronous tasks.
 - `&State`: A reference to the application state (must be a reference).
-- `PathParams<(T1, T2, ...)>`: Extracted path variables (percent-decoded).
+- `PathParams<(T1, T2, ...)>`: Extracted path variables (named params percent-decoded; `*rest` params are raw suffixes).
 - **Extractors**: Any type implementing `FromRequest`. This allows for flexible, typed body extraction (e.g., `Json<T>`, `Form<T>`).
 
 #### Custom Extractors

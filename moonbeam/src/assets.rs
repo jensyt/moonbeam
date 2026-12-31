@@ -1,32 +1,91 @@
 //! # Assets Module
 //!
-//! This module provides the `get_asset` utility for serving static files from the file system.
+//! This module provides [`AssetPath`] and [`get_asset`] for serving static files from the file
+//! system.
 //!
 //! Moonbeam's asset serving is designed to be secure and efficient, with built-in:
-//! - **Path Sanitization**: Prevents directory traversal attacks.
+//! - **Path Sanitization**: Splits raw URL paths before decoding each segment, rejecting
+//!   traversal segments and encoded separators.
 //! - **ETag Generation**: Uses file modification time to generate stable hashes.
 //! - **MIME Type Detection**: Comprehensive support for common file extensions.
 //! - **Caching**: Supports `If-None-Match` for `304 Not Modified` responses.
 
-use crate::Response;
+use crate::{Response, http::path::PathIterator};
 use std::{
 	fs::File,
 	hash::{DefaultHasher, Hasher},
-	path::Path,
+	path::{Component, Path, PathBuf},
 	time::SystemTime,
 };
 
+/// A validated relative asset path decoded from a raw URL path.
+///
+/// Decoding and validating path segments separately from serving lets a handler inspect
+/// the resolved relative path (for example, to classify cache policy or choose an SPA
+/// fallback) and then serve it without decoding the URL path a second time.
+///
+/// # Example
+/// ```
+/// use moonbeam::assets::AssetPath;
+/// use std::path::Path;
+///
+/// let asset = AssetPath::decode("/css/%73tyle.css").unwrap();
+/// assert_eq!(asset.as_path(), Path::new("css").join("style.css").as_path());
+/// assert!(AssetPath::decode("css/%2e%2e/secret").is_none());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(docsrs, doc(cfg(feature = "assets")))]
+pub struct AssetPath(PathBuf);
+
+impl AssetPath {
+	/// Decodes and validates a raw URL path into an asset path.
+	///
+	/// Accepts raw paths with or without a leading `/` and percent-decodes each segment
+	/// individually. Returns `None` if any segment is `.` or `..`, or decodes to a path
+	/// separator, NUL byte, or non-normal path component.
+	pub fn decode(raw_path: &str) -> Option<Self> {
+		decode_asset_path(raw_path).map(Self)
+	}
+
+	/// Returns the validated relative filesystem path under the asset root.
+	pub fn as_path(&self) -> &Path {
+		&self.0
+	}
+
+	/// Serves the file at this validated asset path under `root`.
+	///
+	/// # Arguments
+	///
+	/// * `etag` - The value of the `If-None-Match` header from the request, if present.
+	/// * `root` - The root directory to serve assets from.
+	///
+	/// # Returns
+	///
+	/// Returns a `Future` that resolves to a `Response`. The response behavior matches
+	/// [`get_asset`].
+	pub fn get_asset(
+		self,
+		etag: Option<&[u8]>,
+		root: impl AsRef<Path>,
+	) -> impl Future<Output = Response<'static>> {
+		serve_asset(self, etag.map(|e| e.to_vec()), root.as_ref().to_path_buf())
+	}
+}
+
 /// Serves a static asset from the file system.
 ///
-/// This function attempts to serve a file from the `root` directory matching the given `path`.
-/// It handles:
+/// Convenience wrapper around [`AssetPath::decode`] and [`AssetPath::get_asset`] that
+/// decodes and validates `raw_path` once, then attempts to serve a file from the `root`
+/// directory. It handles:
 /// - Path normalization and sanitization (preventing directory traversal)
 /// - ETag generation and validation (handling `If-None-Match` for 304 Not Modified)
 /// - Content-Type detection based on file extension
 ///
 /// # Arguments
 ///
-/// * `path` - The relative path of the asset to serve (e.g., "/css/style.css").
+/// * `raw_path` - The raw URL path of the asset to serve (e.g., `/css/style.css` or a raw
+///   rest-parameter value). Percent-encoded segments are decoded individually; unsafe
+///   segments such as `.`, `..`, encoded separators, or NUL bytes are rejected.
 /// * `etag` - The value of the `If-None-Match` header from the request, if present.
 /// * `root` - The root directory to serve assets from.
 ///
@@ -50,93 +109,129 @@ use std::{
 /// ```
 #[cfg_attr(docsrs, doc(cfg(feature = "assets")))]
 pub fn get_asset(
-	path: &str,
+	raw_path: &str,
 	etag: Option<&[u8]>,
 	root: impl AsRef<Path>,
 ) -> impl Future<Output = Response<'static>> {
 	let root = root.as_ref().to_path_buf();
-	let path = path.trim_start_matches('/').to_string();
+	let asset = AssetPath::decode(raw_path);
 	let etag = etag.map(|e| e.to_vec());
 
 	async move {
-		let r = blocking::unblock(move || {
-			let root = match root.canonicalize() {
-				Ok(p) => p,
-				Err(_) => return GetAssetResult::InternalServerError,
-			};
-
-			let path = match root.join(&path).canonicalize() {
-				Ok(p) => p,
-				Err(_) => return GetAssetResult::NotFound,
-			};
-
-			if !path.starts_with(&root) || !path.is_file() {
-				return GetAssetResult::NotFound;
-			}
-
-			let metadata = match path.metadata() {
-				Ok(m) => m,
-				Err(_) => return GetAssetResult::InternalServerError,
-			};
-
-			let tag = make_etag(&metadata);
-			let ext = get_mime_type(&path);
-
-			if let Some(req_etag) = etag
-				&& let Some(ref t) = tag
-				&& req_etag == t.as_bytes()
-			{
-				return GetAssetResult::NotModified {
-					mime_type: ext,
-					etag: tag.unwrap(),
-				};
-			}
-
-			// Small file optimization: read immediately if < 16KB
-			if metadata.len() < 16 * 1024
-				&& let Ok(data) = std::fs::read(&path)
-			{
-				return GetAssetResult::Ok {
-					mime_type: ext,
-					etag: tag,
-					data: GetAssetBodyType::Immediate(data),
-				};
-			}
-
-			let file = match File::open(path) {
-				Ok(f) => f,
-				Err(_) => return GetAssetResult::InternalServerError,
-			};
-			GetAssetResult::Ok {
-				mime_type: ext,
-				etag: tag,
-				data: GetAssetBodyType::Stream(file),
-			}
-		})
-		.await;
-
-		match r {
-			GetAssetResult::NotFound => Response::not_found(),
-			GetAssetResult::InternalServerError => Response::internal_server_error(),
-			GetAssetResult::NotModified { mime_type, etag } => {
-				Response::not_modified(mime_type).with_header("ETag", etag)
-			}
-			GetAssetResult::Ok {
-				mime_type,
-				etag,
-				data,
-			} => {
-				let mut resp = match data {
-					GetAssetBodyType::Immediate(data) => Response::new_with_body(data, mime_type),
-					GetAssetBodyType::Stream(data) => Response::new_with_body(data, mime_type),
-				};
-				if let Some(tag) = etag {
-					resp = resp.with_header("ETag", tag);
-				}
-				resp
-			}
+		match asset {
+			Some(asset) => serve_asset(asset, etag, root).await,
+			None => Response::not_found(),
 		}
 	}
+}
+
+async fn serve_asset(path: AssetPath, etag: Option<Vec<u8>>, root: PathBuf) -> Response<'static> {
+	let r = blocking::unblock(move || {
+		let root = match root.canonicalize() {
+			Ok(p) => p,
+			Err(_) => return GetAssetResult::InternalServerError,
+		};
+
+		let path = match root.join(&path.0).canonicalize() {
+			Ok(p) => p,
+			Err(_) => return GetAssetResult::NotFound,
+		};
+
+		if !path.starts_with(&root) || !path.is_file() {
+			return GetAssetResult::NotFound;
+		}
+
+		let metadata = match path.metadata() {
+			Ok(m) => m,
+			Err(_) => return GetAssetResult::InternalServerError,
+		};
+
+		let tag = make_etag(&metadata);
+		let ext = get_mime_type(&path);
+
+		if let Some(req_etag) = etag
+			&& let Some(ref t) = tag
+			&& req_etag == t.as_bytes()
+		{
+			return GetAssetResult::NotModified {
+				mime_type: ext,
+				etag: tag.unwrap(),
+			};
+		}
+
+		// Small file optimization: read immediately if < 16KB
+		if metadata.len() < 16 * 1024
+			&& let Ok(data) = std::fs::read(&path)
+		{
+			return GetAssetResult::Ok {
+				mime_type: ext,
+				etag: tag,
+				data: GetAssetBodyType::Immediate(data),
+			};
+		}
+
+		let file = match File::open(path) {
+			Ok(f) => f,
+			Err(_) => return GetAssetResult::InternalServerError,
+		};
+		GetAssetResult::Ok {
+			mime_type: ext,
+			etag: tag,
+			data: GetAssetBodyType::Stream(file),
+		}
+	})
+	.await;
+
+	match r {
+		GetAssetResult::NotFound => Response::not_found(),
+		GetAssetResult::InternalServerError => Response::internal_server_error(),
+		GetAssetResult::NotModified { mime_type, etag } => {
+			Response::not_modified(mime_type).with_header("ETag", etag)
+		}
+		GetAssetResult::Ok {
+			mime_type,
+			etag,
+			data,
+		} => {
+			let mut resp = match data {
+				GetAssetBodyType::Immediate(data) => Response::new_with_body(data, mime_type),
+				GetAssetBodyType::Stream(data) => Response::new_with_body(data, mime_type),
+			};
+			if let Some(tag) = etag {
+				resp = resp.with_header("ETag", tag);
+			}
+			resp
+		}
+	}
+}
+
+/// Decodes a raw URL path into a safe relative filesystem path.
+///
+/// The raw path is split before percent-decoding so encoded slashes stay inside their
+/// segment and can be rejected instead of being treated as path separators. Any segment
+/// that decodes to a traversal component, separator, NUL byte, or non-normal path
+/// component causes the whole path to be rejected.
+fn decode_asset_path(path: &str) -> Option<PathBuf> {
+	let mut relative = PathBuf::new();
+
+	for segment in PathIterator::new(path) {
+		if segment.is_empty() {
+			continue;
+		}
+
+		if segment.chars().any(|c| matches!(c, '/' | '\\' | '\0')) {
+			return None;
+		}
+
+		let candidate = Path::new(segment.as_ref());
+		let mut components = candidate.components();
+		match (components.next(), components.next()) {
+			(Some(Component::Normal(_)), None) => relative.push(candidate),
+			_ => return None,
+		}
+	}
+
+	Some(relative)
 }
 
 enum GetAssetBodyType {
@@ -313,5 +408,43 @@ mod tests {
 			get_mime_type(Path::new("/path/to/file.json")),
 			Some("application/json")
 		);
+	}
+
+	#[test]
+	fn test_decode_asset_path() {
+		let expected = PathBuf::from("css").join("style.css");
+		assert_eq!(decode_asset_path("/css/style.css"), Some(expected.clone()));
+		assert_eq!(decode_asset_path("css/style.css"), Some(expected.clone()));
+		assert_eq!(decode_asset_path("css//style.css"), Some(expected.clone()));
+		assert_eq!(decode_asset_path("css/%73tyle.css"), Some(expected));
+
+		assert_eq!(
+			decode_asset_path("/caf%C3%A9/hello%20world.txt"),
+			Some(PathBuf::from("café").join("hello world.txt"))
+		);
+		assert_eq!(
+			decode_asset_path("css/100%25.txt"),
+			Some(PathBuf::from("css").join("100%.txt"))
+		);
+	}
+
+	#[test]
+	fn test_decode_asset_path_rejects_unsafe_segments() {
+		assert_eq!(decode_asset_path("css/../style.css"), None);
+		assert_eq!(decode_asset_path("css/%2e%2e/style.css"), None);
+		assert_eq!(decode_asset_path("css/%2e/style.css"), None);
+		assert_eq!(decode_asset_path("css/./style.css"), None);
+		assert_eq!(decode_asset_path("css/a%2Fb"), None);
+		assert_eq!(decode_asset_path("css/a%5Cb"), None);
+		assert_eq!(decode_asset_path("css/a%00b"), None);
+	}
+
+	#[test]
+	fn test_asset_path_decode_and_as_path() {
+		let expected = Path::new("css").join("style.css");
+		let asset = AssetPath::decode("/css/%73tyle.css").unwrap();
+		assert_eq!(asset.as_path(), expected.as_path());
+		assert_eq!(asset.clone(), AssetPath::decode("css/style.css").unwrap());
+		assert!(AssetPath::decode("css/%2e%2e/secret").is_none());
 	}
 }

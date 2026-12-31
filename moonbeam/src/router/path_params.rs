@@ -15,6 +15,21 @@
 //! - **Multiple Parameters**: `/users/:id/posts/:post_id` -> `PathParams<(&str, &str)>`
 //! - **Rest Parameters**: `/static/*path` -> `PathParams<&str>`
 //!
+//! ## Decoding
+//!
+//! Named path parameters are percent-decoded before being passed to handlers.
+//!
+//! Rest parameters are returned as the raw, undecoded suffix of the request path from the
+//! first matched non-empty rest segment onward. This preserves percent-encoding (including
+//! the distinction between `%2F` and `/`) and repeated separators within the suffix; any
+//! separators preceding the first matched rest segment are skipped.
+//!
+//! To process untrusted rest paths as segments, split the raw suffix on `/` before decoding
+//! each segment individually; [`PathIterator`](crate::http::path::PathIterator) provides this
+//! behavior. Validate the decoded segments (for example, reject `..` or a decoded `/` produced
+//! by `%2F`) before resolving them to filesystem paths. Avoid decoding the whole suffix at once,
+//! which would merge encoded slashes with path separators.
+//!
 //! ## Safety
 //!
 //! Path parameters are extracted from the URL and provided to your handler as borrowed
@@ -59,13 +74,16 @@
 /// // Handler signature for path "/static/*path"
 /// #[route]
 /// async fn serve_static(PathParams(path): PathParams<&str>) -> Response {
-///     // For path "/static/css/style.css", id will be "css/style.css"
+///     // For path "/static/css/style.css", path will be "css/style.css"
 ///     Response::ok().with_body(format!("Path: {}", path), Body::TEXT)
 /// }
 /// ```
 ///
 /// Note that rest parameters match zero or more path segments, so this example will match "/static",
-/// "/static/", "/static/a", "/static/a/b", etc.
+/// "/static/", "/static/a", "/static/a/b", etc. The extracted value is the raw, undecoded
+/// suffix from the first matched non-empty rest segment onward, preserving percent-encoding,
+/// repeated separators within the suffix, and keeping encoded slashes (`%2F`) distinct from
+/// path separators. Separators preceding the first matched rest segment are skipped.
 #[derive(Debug)]
 #[cfg_attr(docsrs, doc(cfg(feature = "router")))]
 pub struct PathParams<T>(pub T);

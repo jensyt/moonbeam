@@ -44,3 +44,4 @@
 - Read and write timeouts for Slowloris DoS mitigation
 - Fix router path segment overflow when path exceeds 8 segments
 - Accept-Encoding q-value prioritization
+- Fix rest parameter panic when the first matched segment is percent-encoded

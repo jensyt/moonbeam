@@ -22,7 +22,7 @@ Before building with Moonbeam, it's essential to understand its execution model:
 - **Simple API**: Use the `#[server]` macro to turn functions into server handlers.
 - **Routing**: The `router!` macro provides a clean DSL and efficient implementation for nested groups, middleware, path parameters, and wildcards.
 - **Typed extractors**: Use `FromRequest`, `FromBody`, and `FromState` traits (with optional `#[from_request]` macro) for zero-copy, asynchronous request parsing and state extraction.
-- **Static assets**: Built-in `assets` helper for serving files with ETags and MIME type detection.
+- **Static assets**: Built-in `assets` module with validated per-segment path decoding (`AssetPath`) and `get_asset` for serving files with ETags and MIME type detection.
 - **HTTP/1.1**: Persistent connections, chunked transfer encoding, and standard header parsing.
 - **Zero-cost extractions**: Efficient parsing of Cookies, Query Parameters, and Bodies.
 - **Panic handling**: Optional `catchpanic` feature safely catches panics and returns a 500 error.
@@ -549,6 +549,11 @@ fn main() {
 
 ## Serving Static Files
 
+`get_asset` accepts a raw URL path, percent-decodes each segment individually, and rejects
+traversal or encoded separator segments before resolving the file under the asset root.
+When a route uses a `*path` rest parameter, pass the raw value directly; rest parameters
+preserve percent-encoding.
+
 ```rust,no_run
 use moonbeam::{Request, Response, Spawner, server, assets::get_asset};
 
@@ -560,6 +565,27 @@ async fn serve(req: Request, _spawner: Spawner) -> Response {
 
 fn main() {
     moonbeam::serve("127.0.0.1:8080", || StaticServer);
+}
+```
+
+For handlers that need to inspect the validated relative path before serving (for example,
+to apply an SPA fallback or custom cache policy), decode it once with `AssetPath` and then
+call `AssetPath::get_asset`:
+
+```rust,no_run
+use moonbeam::{Request, Response, Spawner, server, assets::AssetPath};
+
+#[server(PreparedStaticServer)]
+async fn serve(req: Request, _spawner: Spawner) -> Response {
+    let etag = req.find_header("If-None-Match");
+    match AssetPath::decode(req.path) {
+        Some(asset) => asset.get_asset(etag, "./public").await,
+        None => Response::not_found(),
+    }
+}
+
+fn main() {
+    moonbeam::serve("127.0.0.1:8080", || PreparedStaticServer);
 }
 ```
 

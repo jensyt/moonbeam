@@ -6,15 +6,15 @@
 //! ## Extraction
 //!
 //! Path segments can be accessed via the `url()` method on the `Request` object. Path segments are
-//! automatically URL-decoded.
+//! automatically URL-decoded and yielded without their leading `/` delimiter.
 //!
 //! ### Example
 //! ```rust
 //! use moonbeam::Request;
 //!
 //! fn handle(req: Request) {
-//!     let url: Vec<_> = req.url().collect();
-//!     // ...
+//!     let segments: Vec<_> = req.url().collect();
+//!     // For "/path/to/somewhere", segments are ["path", "to", "somewhere"].
 //! }
 //! ```
 
@@ -23,8 +23,13 @@ use std::{borrow::Cow, cmp::Ordering};
 
 /// A zero-copy iterator over percent-decoded URL path segments.
 ///
-/// This iterator yields each segment of the path, including the leading `/`.
-/// For example, `/path/to/somewhere` yields `/path`, `/to`, and `/somewhere`.
+/// This iterator yields each segment of the path without the leading `/` delimiter. Structural
+/// delimiters are stripped before percent-decoding, so an encoded slash (`%2F`) remains part of
+/// the segment value. Empty segments produced by repeated or trailing separators are preserved
+/// as `""`.
+///
+/// For example, `/path/to/somewhere` yields `path`, `to`, and `somewhere`, while `/path//to/`
+/// yields `path`, `""`, `to`, and `""`. An empty input yields no items.
 #[derive(Debug, Clone, Copy, Eq)]
 pub struct PathIterator<'buf> {
 	remainder: &'buf str,
@@ -45,8 +50,8 @@ impl<'buf> Iterator for PathIterator<'buf> {
 			return None;
 		}
 
-		// We use char_indices to find the next delimiter, skipping the first character to avoid an
-		// empty first match.
+		// Find the next delimiter, skipping the first character so that a leading `/` is included
+		// in the part and can be stripped before decoding.
 		let mut chars = self.remainder.char_indices();
 		chars.next();
 
@@ -56,6 +61,7 @@ impl<'buf> Iterator for PathIterator<'buf> {
 		};
 		let (part, rest) = self.remainder.split_at(index);
 		self.remainder = rest;
+		let part = part.strip_prefix('/').unwrap_or(part);
 		Some(part.percent_decode())
 	}
 }
@@ -87,18 +93,20 @@ mod tests {
 	#[test]
 	fn test_path_iterator() {
 		let cases = vec![
-			("/", vec!["/"]),
-			("//", vec!["/", "/"]),
-			("/path", vec!["/path"]),
+			("/", vec![""]),
+			("//", vec!["", ""]),
+			("/path", vec!["path"]),
 			("path", vec!["path"]),
-			("/path/to/somewhere", vec!["/path", "/to", "/somewhere"]),
+			("/path/to/somewhere", vec!["path", "to", "somewhere"]),
 			("", vec![]),
-			("/path/", vec!["/path", "/"]),
-			("/path//", vec!["/path", "/", "/"]),
-			("/path//to", vec!["/path", "/", "/to"]),
-			("/path/./to", vec!["/path", "/.", "/to"]),
-			("/path/../to", vec!["/path", "/..", "/to"]),
-			("/path%20with%20space", vec!["/path with space"]),
+			("/path/", vec!["path", ""]),
+			("/path//", vec!["path", "", ""]),
+			("/path//to", vec!["path", "", "to"]),
+			("/path/./to", vec!["path", ".", "to"]),
+			("/path/../to", vec!["path", "..", "to"]),
+			("/path%20with%20space", vec!["path with space"]),
+			("/path%2Fsegment/to", vec!["path/segment", "to"]),
+			("/%2Fleading/slash", vec!["/leading", "slash"]),
 		];
 
 		for (input, expected) in cases {
