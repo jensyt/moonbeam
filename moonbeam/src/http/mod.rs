@@ -782,28 +782,28 @@ mod tests {
 	fn test_request_url() {
 		let headers = [];
 		let req = Request::new("GET", "/path?query=1", &headers, &[]);
-		assert_eq!(req.url().next(), Some(Cow::Borrowed("/path")));
+		assert_eq!(req.url().next(), Some(Cow::Borrowed("path")));
 
 		let req = Request::new("GET", "/path", &headers, &[]);
-		assert_eq!(req.url().next(), Some(Cow::Borrowed("/path")));
+		assert_eq!(req.url().next(), Some(Cow::Borrowed("path")));
 
 		let req = Request::new("GET", "/path%20space", &headers, &[]);
-		assert_eq!(req.url().next(), Some(Cow::Borrowed("/path space")));
+		assert_eq!(req.url().next(), Some(Cow::Borrowed("path space")));
 
 		let req = Request::new("GET", "/path+plus", &headers, &[]);
-		assert_eq!(req.url().next(), Some(Cow::Borrowed("/path+plus")));
+		assert_eq!(req.url().next(), Some(Cow::Borrowed("path+plus")));
 
 		let req = Request::new("GET", "/path/to/somewhere", &headers, &[]);
 		let mut url = req.url();
-		assert_eq!(url.next(), Some(Cow::Borrowed("/path")));
-		assert_eq!(url.next(), Some(Cow::Borrowed("/to")));
-		assert_eq!(url.next(), Some(Cow::Borrowed("/somewhere")));
+		assert_eq!(url.next(), Some(Cow::Borrowed("path")));
+		assert_eq!(url.next(), Some(Cow::Borrowed("to")));
+		assert_eq!(url.next(), Some(Cow::Borrowed("somewhere")));
 
 		let req = Request::new("GET", "path/to/somewhere", &headers, &[]);
 		let mut url = req.url();
 		assert_eq!(url.next(), Some(Cow::Borrowed("path")));
-		assert_eq!(url.next(), Some(Cow::Borrowed("/to")));
-		assert_eq!(url.next(), Some(Cow::Borrowed("/somewhere")));
+		assert_eq!(url.next(), Some(Cow::Borrowed("to")));
+		assert_eq!(url.next(), Some(Cow::Borrowed("somewhere")));
 	}
 
 	#[test]

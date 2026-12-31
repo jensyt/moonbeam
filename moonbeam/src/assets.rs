@@ -3,16 +3,17 @@
 //! This module provides the `get_asset` utility for serving static files from the file system.
 //!
 //! Moonbeam's asset serving is designed to be secure and efficient, with built-in:
-//! - **Path Sanitization**: Prevents directory traversal attacks.
+//! - **Path Sanitization**: Splits raw URL paths before decoding each segment, rejecting
+//!   traversal segments and encoded separators.
 //! - **ETag Generation**: Uses file modification time to generate stable hashes.
 //! - **MIME Type Detection**: Comprehensive support for common file extensions.
 //! - **Caching**: Supports `If-None-Match` for `304 Not Modified` responses.
 
-use crate::Response;
+use crate::{Response, http::path::PathIterator};
 use std::{
 	fs::File,
 	hash::{DefaultHasher, Hasher},
-	path::Path,
+	path::{Component, Path, PathBuf},
 	time::SystemTime,
 };
 
@@ -26,7 +27,9 @@ use std::{
 ///
 /// # Arguments
 ///
-/// * `path` - The relative path of the asset to serve (e.g., "/css/style.css").
+/// * `path` - The raw URL path of the asset to serve (e.g., `/css/style.css` or a raw
+///   rest-parameter value). Percent-encoded segments are decoded individually; unsafe
+///   segments such as `.`, `..`, encoded separators, or NUL bytes are rejected.
 /// * `etag` - The value of the `If-None-Match` header from the request, if present.
 /// * `root` - The root directory to serve assets from.
 ///
@@ -55,7 +58,7 @@ pub fn get_asset(
 	root: impl AsRef<Path>,
 ) -> impl Future<Output = Response<'static>> {
 	let root = root.as_ref().to_path_buf();
-	let path = path.trim_start_matches('/').to_string();
+	let path = decode_asset_path(path);
 	let etag = etag.map(|e| e.to_vec());
 
 	async move {
@@ -63,6 +66,11 @@ pub fn get_asset(
 			let root = match root.canonicalize() {
 				Ok(p) => p,
 				Err(_) => return GetAssetResult::InternalServerError,
+			};
+
+			let path = match path {
+				Some(path) => path,
+				None => return GetAssetResult::NotFound,
 			};
 
 			let path = match root.join(&path).canonicalize() {
@@ -137,6 +145,35 @@ pub fn get_asset(
 			}
 		}
 	}
+}
+
+/// Decodes a raw URL path into a safe relative filesystem path.
+///
+/// The raw path is split before percent-decoding so encoded slashes stay inside their
+/// segment and can be rejected instead of being treated as path separators. Any segment
+/// that decodes to a traversal component, separator, NUL byte, or non-normal path
+/// component causes the whole path to be rejected.
+fn decode_asset_path(path: &str) -> Option<PathBuf> {
+	let mut relative = PathBuf::new();
+
+	for segment in PathIterator::new(path) {
+		if segment.is_empty() {
+			continue;
+		}
+
+		if segment.chars().any(|c| matches!(c, '/' | '\\' | '\0')) {
+			return None;
+		}
+
+		let candidate = Path::new(segment.as_ref());
+		let mut components = candidate.components();
+		match (components.next(), components.next()) {
+			(Some(Component::Normal(_)), None) => relative.push(candidate),
+			_ => return None,
+		}
+	}
+
+	Some(relative)
 }
 
 enum GetAssetBodyType {
@@ -313,5 +350,34 @@ mod tests {
 			get_mime_type(Path::new("/path/to/file.json")),
 			Some("application/json")
 		);
+	}
+
+	#[test]
+	fn test_decode_asset_path() {
+		let expected = PathBuf::from("css").join("style.css");
+		assert_eq!(decode_asset_path("/css/style.css"), Some(expected.clone()));
+		assert_eq!(decode_asset_path("css/style.css"), Some(expected.clone()));
+		assert_eq!(decode_asset_path("css//style.css"), Some(expected.clone()));
+		assert_eq!(decode_asset_path("css/%73tyle.css"), Some(expected));
+
+		assert_eq!(
+			decode_asset_path("/caf%C3%A9/hello%20world.txt"),
+			Some(PathBuf::from("café").join("hello world.txt"))
+		);
+		assert_eq!(
+			decode_asset_path("css/100%25.txt"),
+			Some(PathBuf::from("css").join("100%.txt"))
+		);
+	}
+
+	#[test]
+	fn test_decode_asset_path_rejects_unsafe_segments() {
+		assert_eq!(decode_asset_path("css/../style.css"), None);
+		assert_eq!(decode_asset_path("css/%2e%2e/style.css"), None);
+		assert_eq!(decode_asset_path("css/%2e/style.css"), None);
+		assert_eq!(decode_asset_path("css/./style.css"), None);
+		assert_eq!(decode_asset_path("css/a%2Fb"), None);
+		assert_eq!(decode_asset_path("css/a%5Cb"), None);
+		assert_eq!(decode_asset_path("css/a%00b"), None);
 	}
 }

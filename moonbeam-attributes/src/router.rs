@@ -464,17 +464,31 @@ fn sort_routes(routes: &mut Vec<&FinalRoute>) {
 }
 
 fn make_rest_param(
-	bind_name: Ident,
+	index: usize,
 	pattern_tokens: &mut Vec<TokenStream>,
 	params_items: &mut Vec<TokenStream>,
 ) {
-	pattern_tokens.push(quote! { #bind_name @ .. });
+	pattern_tokens.push(quote! { .. });
 
+	// Locate the raw byte offset of the first matched rest segment using the raw request
+	// path. The suffix is returned raw (not percent-decoded) to preserve segment boundaries,
+	// including the distinction between `%2F` and `/`, as well as repeated separators.
+	// Handlers that need decoded values should split and decode segments individually.
 	params_items.push(quote! {
-		if #bind_name.is_empty() {
-			""
-		} else {
-			let start = #bind_name[0].as_ptr() as usize - path.as_ptr() as usize;
+		{
+			let mut start = path.len();
+			let mut segment_index = 0usize;
+			let mut byte_offset = 0usize;
+			for segment in path.split('/') {
+				if !segment.is_empty() {
+					if segment_index == #index {
+						start = byte_offset;
+						break;
+					}
+					segment_index += 1;
+				}
+				byte_offset += segment.len() + 1;
+			}
 			&path[start..]
 		}
 	});
@@ -527,7 +541,8 @@ fn generate_group_arm(group: &[&FinalRoute], state: &TokenStream) -> TokenStream
 	let mut pattern_tokens = Vec::new();
 	let mut params_items = Vec::new();
 
-	for (i, segment) in segments.enumerate() {
+	let mut segment_count = 0;
+	for (i, segment) in segments.into_iter().enumerate() {
 		if segment.starts_with(':') {
 			// Named parameter
 			let bind_name = Ident::new(&format!("p{}", i), proc_macro2::Span::call_site());
@@ -535,19 +550,18 @@ fn generate_group_arm(group: &[&FinalRoute], state: &TokenStream) -> TokenStream
 			params_items.push(quote! { *#bind_name });
 		} else if segment.starts_with('*') {
 			// Rest parameter
-			let bind_name = Ident::new(&format!("p{}", i), proc_macro2::Span::call_site());
-			make_rest_param(bind_name, &mut pattern_tokens, &mut params_items);
+			make_rest_param(i, &mut pattern_tokens, &mut params_items);
 		} else {
 			// Literal
 			pattern_tokens.push(quote! { #segment });
 		}
+		segment_count = i + 1;
 	}
 
 	if first.is_fallback {
 		match &first.handler {
 			Handler::Path(_) => {
-				let bind_name = Ident::new("rest", proc_macro2::Span::call_site());
-				make_rest_param(bind_name, &mut pattern_tokens, &mut params_items);
+				make_rest_param(segment_count, &mut pattern_tokens, &mut params_items);
 			}
 			Handler::Bang(_) => {
 				pattern_tokens.push(quote! { .. });
