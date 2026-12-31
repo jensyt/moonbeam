@@ -99,6 +99,7 @@ impl AssetPath {
 ///
 /// # Example
 /// ```
+/// # #[cfg(feature = "macros")] #[allow(dead_code)] mod example {
 /// use moonbeam::{Request, Response, Spawner, server, assets::get_asset};
 ///
 /// #[server(FileServer)]
@@ -106,6 +107,7 @@ impl AssetPath {
 ///     let etag = req.find_header("If-None-Match");
 ///     get_asset(req.path, etag, "./public").await
 /// }
+/// # } fn main() {}
 /// ```
 #[cfg_attr(docsrs, doc(cfg(feature = "assets")))]
 pub fn get_asset(

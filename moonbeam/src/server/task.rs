@@ -236,6 +236,8 @@ pub mod testing {
 	/// # Example
 	///
 	/// ```
+	/// # #[cfg(feature = "router")]
+	/// # fn main() {
 	/// use moonbeam::server::task::testing::execute;
 	/// use moonbeam::{Request, Response, Spawner, route, router};
 	/// use std::cell::Cell;
@@ -277,6 +279,9 @@ pub mod testing {
 	///         assert_eq!(tick.try_tick(), false);
 	///     },
 	/// );
+	/// # }
+	/// # #[cfg(not(feature = "router"))]
+	/// # fn main() {}
 	/// ```
 	pub fn execute(
 		server: &impl Server,
