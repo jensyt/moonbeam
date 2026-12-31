@@ -145,7 +145,7 @@ impl<'headers, 'buf> Request<'headers, 'buf> {
 		Params::new(self.query.unwrap_or(""))
 	}
 
-	/// Returns the decoded URL path without query parameters.
+	/// Returns an iterator over the percent-decoded path segments, excluding query parameters.
 	#[inline]
 	pub fn url(&self) -> PathIterator<'buf> {
 		PathIterator::new(self.path)

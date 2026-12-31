@@ -26,6 +26,10 @@ disable-simd = ["moonbeam/disable-simd"]
 tls = ["moonbeam/tls"]
 
 [[test]]
+name = "assets"
+required-features = ["assets"]
+
+[[test]]
 name = "head_request"
 required-features = ["router"]
 

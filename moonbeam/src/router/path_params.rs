@@ -74,7 +74,7 @@
 /// // Handler signature for path "/static/*path"
 /// #[route]
 /// async fn serve_static(PathParams(path): PathParams<&str>) -> Response {
-///     // For path "/static/css/style.css", id will be "css/style.css"
+///     // For path "/static/css/style.css", path will be "css/style.css"
 ///     Response::ok().with_body(format!("Path: {}", path), Body::TEXT)
 /// }
 /// ```
