@@ -74,6 +74,7 @@ async fn get_status() -> Json<Status> {
 ### Example: Form Extraction (URL-Encoded)
 
 ```rust
+# #[cfg(feature = "forms")] #[allow(dead_code)] mod example {
 use moonbeam::{Response, Body, route};
 use moonbeam_serde::Form;
 use serde::Deserialize;
@@ -94,11 +95,13 @@ async fn handle_profile(Form(profile): Form<Profile<'_>>) -> impl Into<Response>
         Body::TEXT
     )
 }
+# } fn main() {}
 ```
 
 ### Example: Multipart Form & File Uploads
 
 ```rust
+# #[cfg(feature = "forms")] #[allow(dead_code)] mod example {
 use moonbeam::{Response, Body, route};
 use moonbeam_serde::{Form, File};
 use serde::Deserialize;
@@ -123,6 +126,7 @@ async fn handle_upload(Form(upload): Form<Upload<'_>>) -> impl Into<Response> {
         Body::TEXT
     )
 }
+# } fn main() {}
 ```
 
 ## Error Handling

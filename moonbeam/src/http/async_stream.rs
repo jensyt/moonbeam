@@ -7,6 +7,7 @@
 //! # Example
 //!
 //! ```
+//! # #[cfg(feature = "macros")] #[allow(dead_code)] mod example {
 //! use moonbeam::http::async_stream::AsyncStreamWriter;
 //! use moonbeam::{server, Body, Response, Request, Spawner};
 //!
@@ -19,6 +20,7 @@
 //!         Body::TEXT,
 //!     )
 //! }
+//! # } fn main() {}
 //! ```
 
 use futures_lite::{AsyncRead, Future};
@@ -109,6 +111,7 @@ where
 /// # Example
 ///
 /// ```
+/// # #[cfg(feature = "macros")] #[allow(dead_code)] mod example {
 /// use moonbeam::http::async_stream::AsyncStreamWriter;
 /// use moonbeam::{server, Body, Response, Request, Spawner};
 ///
@@ -121,6 +124,7 @@ where
 ///         Body::TEXT,
 ///     )
 /// }
+/// # } fn main() {}
 /// ```
 pub struct AsyncStreamWriter {
 	buffer: Rc<UnsafeCell<Buffer<BUFFER_SIZE>>>,

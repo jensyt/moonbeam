@@ -39,14 +39,12 @@ run_check() {
         cargo clippy -p moonbeam $features -- -D warnings
 
     # Run library unit tests
-    if [[ "$features" == *"--all-features"* ]]; then
-         run_logged "moonbeam (test) [$feat_desc]" \
-            cargo test -p moonbeam $features
-    else
-         # Run only lib tests (unit tests)
-         run_logged "moonbeam (test-lib) [$feat_desc]" \
-            cargo test -p moonbeam $features --lib
-    fi
+    run_logged "moonbeam (test-lib) [$feat_desc]" \
+        cargo test -p moonbeam $features --lib
+
+    # Run documentation tests
+    run_logged "moonbeam (test-doc) [$feat_desc]" \
+        cargo test -p moonbeam $features --doc
 
     # Check integration tests (features mapped 1:1)
     run_logged "tests-integration (clippy) [$feat_desc]" \
@@ -77,7 +75,7 @@ done
 # 2. Check moonbeam-serde and moonbeam-forms
 print_header "Support Crates"
 run_logged "moonbeam-serde (clippy, no default features)" cargo clippy -p moonbeam-serde --no-default-features -- -D warnings
-run_logged "moonbeam-serde (test, no default features)" cargo test -p moonbeam-serde --no-default-features --lib
+run_logged "moonbeam-serde (test, no default features)" cargo test -p moonbeam-serde --no-default-features
 run_logged "moonbeam-serde (clippy, all features)" cargo clippy -p moonbeam-serde --all-features -- -D warnings
 run_logged "moonbeam-serde (test, all features)" cargo test -p moonbeam-serde --all-features
 run_logged "moonbeam-forms (clippy)" cargo clippy -p moonbeam-forms -- -D warnings
@@ -141,8 +139,9 @@ MSRV=$(grep -E '^\s*rust-version\s*=' Cargo.toml | head -n 1 | cut -d'"' -f2)
 if [ -z "$MSRV" ]; then
     MSRV="1.88.0"
 fi
+# --no-log and --release-source bundled avoid writing logs/caches outside the workspace
 run_logged "msrv validation ($MSRV)" \
-    cargo msrv verify --rust-version "$MSRV" -- cargo check --workspace --all-features
+    cargo msrv verify --rust-version "$MSRV" --no-log --release-source bundled -- cargo check --workspace --all-features
 
 echo
 echo -e "${GREEN}All tests passed.${NC}"

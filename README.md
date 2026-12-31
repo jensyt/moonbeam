@@ -112,6 +112,7 @@ is also re-exported at the crate root for convenience.
 The simplest way to use Moonbeam.
 
 ```rust,no_run
+# #[cfg(feature = "macros")] #[allow(dead_code)] mod example {
 use moonbeam::{Body, Request, Response, Spawner, server};
 
 #[server(HelloWorld)]
@@ -123,6 +124,7 @@ fn main() {
     println!("Running on 127.0.0.1:8080");
     moonbeam::serve("127.0.0.1:8080", || HelloWorld);
 }
+# } fn main() {}
 ```
 
 ### Stateful Server (Interior Mutability)
@@ -130,6 +132,7 @@ fn main() {
 Because the executor runs locally, you can use `std::cell::Cell` without `Mutex`.
 
 ```rust,no_run
+# #[cfg(feature = "macros")] #[allow(dead_code)] mod example {
 use std::cell::Cell;
 use moonbeam::{Body, Request, Response, Spawner, server};
 
@@ -149,6 +152,7 @@ fn main() {
     let state = AppState { count: Cell::new(0) };
     moonbeam::serve("127.0.0.1:8080", move || CounterServer(state));
 }
+# } fn main() {}
 ```
 
 ### Avoiding Macros
@@ -222,6 +226,7 @@ fn main() {
 Use the `mt` feature flag to scale across multiple CPU cores.
 
 ```rust,no_run
+# #[cfg(all(feature = "macros", feature = "mt"))] #[allow(dead_code)] mod example {
 use moonbeam::server::{ThreadCount, serve_multi};
 use moonbeam::{Request, Response, Body, Spawner, server};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -249,6 +254,7 @@ fn main() {
         }
     );
 }
+# } fn main() {}
 ```
 
 ### HTTPS Server (TLS)
@@ -256,6 +262,7 @@ fn main() {
 Secure your server using the `tls` feature.
 
 ```rust,no_run
+# #[cfg(all(feature = "macros", feature = "tls"))] #[allow(dead_code)] mod example {
 use moonbeam::server::{TlsConfig, serve_tls};
 use moonbeam::{Body, Request, Response, Spawner, server};
 
@@ -273,6 +280,7 @@ fn main() {
     println!("Running HTTPS on 127.0.0.1:4433");
     serve_tls("127.0.0.1:4433", tls_config, || HelloWorld);
 }
+# } fn main() {}
 ```
 
 ### Background Tasks, Startup Hooks, and Lifecycle Control
@@ -285,6 +293,7 @@ synchronously and can spawn async tasks with the spawner. Background tasks shoul
 hold the drain open for the full drain timeout (60 seconds).
 
 ```rust,no_run
+# #[cfg(feature = "macros")] #[allow(dead_code)] mod example {
 use moonbeam::server::{Shutdown, bind};
 use moonbeam::{Body, Request, Response, Spawner, server};
 use std::{cell::Cell, thread, time::Duration};
@@ -330,6 +339,7 @@ fn main() {
         )
         .expect("Server error");
 }
+# } fn main() {}
 ```
 
 A closure can capture shared state or adapt an existing function:
@@ -390,6 +400,7 @@ fn main() -> std::io::Result<()> {
 Moonbeam supports native `AsyncRead` response bodies, completely bypassing the background thread pool and allowing highly efficient real-time streaming, like Server-Sent Events (SSE). It includes several helpers to make this easy, like `Response::new_from_sse_fn`.
 
 ```rust,no_run
+# #[cfg(feature = "macros")] #[allow(dead_code)] mod example {
 use moonbeam::http::sse::SseEvent;
 use moonbeam::{server, serve, Response, Request, Spawner};
 
@@ -408,6 +419,7 @@ async fn handler(_request: Request, _spawner: Spawner) -> Response {
 fn main() {
     serve("127.0.0.1:8080", || AsyncStreamServer);
 }
+# } fn main() {}
 ```
 
 ### Advanced Routing
@@ -415,6 +427,7 @@ fn main() {
 The `router!` macro provides a clean domain-specific language for nesting routes and middleware.
 
 ```rust,no_run
+# #[cfg(feature = "router")] #[allow(dead_code)] mod example {
 use moonbeam::{Body, Request, Response, Spawner, route, router, serve, middleware};
 use moonbeam::router::PathParams;
 
@@ -472,6 +485,7 @@ fn main() {
     let state = AppState { api_key: "secret".to_string() };
     serve("127.0.0.1:8080", move || ApiRouter::new(state));
 }
+# } fn main() {}
 ```
 
 ### JSON Parsing (Typed Body Extraction)
@@ -555,6 +569,7 @@ When a route uses a `*path` rest parameter, pass the raw value directly; rest pa
 preserve percent-encoding.
 
 ```rust,no_run
+# #[cfg(all(feature = "macros", feature = "assets"))] #[allow(dead_code)] mod example {
 use moonbeam::{Request, Response, Spawner, server, assets::get_asset};
 
 #[server(StaticServer)]
@@ -566,6 +581,7 @@ async fn serve(req: Request, _spawner: Spawner) -> Response {
 fn main() {
     moonbeam::serve("127.0.0.1:8080", || StaticServer);
 }
+# } fn main() {}
 ```
 
 For handlers that need to inspect the validated relative path before serving (for example,
@@ -573,6 +589,7 @@ to apply an SPA fallback or custom cache policy), decode it once with `AssetPath
 call `AssetPath::get_asset`:
 
 ```rust,no_run
+# #[cfg(all(feature = "macros", feature = "assets"))] #[allow(dead_code)] mod example {
 use moonbeam::{Request, Response, Spawner, server, assets::AssetPath};
 
 #[server(PreparedStaticServer)]
@@ -587,6 +604,7 @@ async fn serve(req: Request, _spawner: Spawner) -> Response {
 fn main() {
     moonbeam::serve("127.0.0.1:8080", || PreparedStaticServer);
 }
+# } fn main() {}
 ```
 
 ## License
